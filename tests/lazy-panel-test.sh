@@ -3,7 +3,7 @@
 set -euo pipefail
 
 ROOT=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
-WIDGET="$ROOT/BarWidget.qml"
+WIDGET="$ROOT/ui/BarWidget.qml"
 
 fail() {
   printf 'FAIL: %s\n' "$1" >&2

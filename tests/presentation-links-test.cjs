@@ -2,7 +2,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
 
-const source = fs.readFileSync(require('node:path').join(__dirname, '../panel/Presentation.js'), 'utf8')
+const source = fs.readFileSync(require('node:path').join(__dirname, '../ui/panel/Presentation.js'), 'utf8')
   .replace('.pragma library', '');
 const context = vm.createContext({});
 vm.runInContext(source, context);

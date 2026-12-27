@@ -89,7 +89,7 @@ extract_block() {
 assert_blocks_match() {
   local marker="$1" label="$2"
   local a b
-  a=$(extract_block "$ROOT/Panel.qml" "$marker")
+  a=$(extract_block "$ROOT/ui/Panel.qml" "$marker")
   b=$(extract_block "$ROOT/tests/AutoCheckLogic.qml" "$marker")
   if [[ -z $a || -z $b ]]; then
     printf 'FAIL: %s: marker %q missing from Panel.qml or AutoCheckLogic.qml\n' "$label" "$marker" >&2
@@ -109,7 +109,7 @@ assert_blocks_match PENDING-UPDATE-COUNT pending-update-count-in-sync
 # about what the real Timer's onTriggered calls. Pin that down directly so a
 # future edit can't quietly swap in a new/duplicate check function instead of
 # the one the manual "Check for updates" button already uses.
-grep -Fq 'onTriggered: root.checkUpdates(root.autoCheckCoordinatorPath)' "$ROOT/Panel.qml" || {
+grep -Fq 'onTriggered: root.checkUpdates(root.autoCheckCoordinatorPath)' "$ROOT/ui/Panel.qml" || {
   printf 'FAIL: Panel.qml autoUpdateCheckTimer is not wired to the existing checkUpdates()\n' >&2
   exit 1
 }

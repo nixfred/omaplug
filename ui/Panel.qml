@@ -35,7 +35,7 @@ Panel {
   readonly property string contentFontFamily: bar ? bar.fontFamily : Style.font.family
   // Overlays cover the popup's own card, so they match the popup background.
   readonly property color panelBackground: Commons.Color.popups.background
-  readonly property string pluginVersion: hostWidget && hostWidget.version ? hostWidget.version : "2.0.0"
+  readonly property string pluginVersion: hostWidget && hostWidget.version ? hostWidget.version : "2.0.1"
 
   // ------------------------------------------------------------------ plugins
 
@@ -86,7 +86,7 @@ Panel {
   property var migrationQueue: []
   property bool migrationRunning: false
   readonly property string migrateScriptPath: decodeURIComponent(
-    String(Qt.resolvedUrl("migrate-relist.py")).replace(/^file:\/\//, ""))
+    String(Qt.resolvedUrl("../migrate-relist.py")).replace(/^file:\/\//, ""))
 
   function queuePluginMigrations(metadata) {
     if (!metadata || typeof metadata !== "object") return
@@ -348,7 +348,7 @@ Panel {
   // panel reconnects to the same job via this runtime status file.
   property string updateHelperPath: ""
   property string updateRunnerPath: ""
-  readonly property string runtimeStatePath: String(Qt.resolvedUrl("runtime-state.py")).replace(/^file:\/\//, "")
+  readonly property string runtimeStatePath: String(Qt.resolvedUrl("../runtime-state.py")).replace(/^file:\/\//, "")
   // Wraps plugin-state.sh with a lock+cache so the omaplug instance on each
   // monitor's bar doesn't independently re-fetch every plugin's remote when
   // the background timer (not a user click) is what triggered the check.
@@ -377,7 +377,7 @@ Panel {
     if (menuEntryProcess.running) return
     root.menuEntryStatus = ""
     menuEntryProcess.command = ["python3",
-      decodeURIComponent(String(Qt.resolvedUrl("menu-entry.py")).replace(/^file:\/\//, "")), action]
+      decodeURIComponent(String(Qt.resolvedUrl("../menu-entry.py")).replace(/^file:\/\//, "")), action]
     menuEntryProcess.running = true
   }
 
@@ -458,7 +458,7 @@ Panel {
     root.shortcutsLoading = true
     root.shortcutsError = ""
     root.shortcutListProcess.command = ["python3",
-      decodeURIComponent(String(Qt.resolvedUrl("shortcut.py")).replace(/^file:\/\//, "")),
+      decodeURIComponent(String(Qt.resolvedUrl("../shortcut.py")).replace(/^file:\/\//, "")),
       "list"]
     root.shortcutListProcess.running = true
   }
@@ -489,7 +489,7 @@ Panel {
   }
 
   function shortcutScriptPath() {
-    return decodeURIComponent(String(Qt.resolvedUrl("shortcut.py")).replace(/^file:\/\//, ""))
+    return decodeURIComponent(String(Qt.resolvedUrl("../shortcut.py")).replace(/^file:\/\//, ""))
   }
 
   // Enter a Hyprland submap while recording: it suppresses every global
@@ -1966,7 +1966,7 @@ Panel {
     if (inventoryOnly) return
     root.mergeMarketplaceMetadata(root.marketplaceMap)
     root.pluginManifestProcess.command = ["bash",
-      decodeURIComponent(String(Qt.resolvedUrl("plugin-metadata.sh")).replace(/^file:\/\//, "")),
+      decodeURIComponent(String(Qt.resolvedUrl("../plugin-metadata.sh")).replace(/^file:\/\//, "")),
       Quickshell.env("OMARCHY_PATH")]
     root.pluginManifestProcess.running = true
   }
@@ -2083,7 +2083,7 @@ Panel {
     }
     root.keepOpenAcrossRebuild()
     var nested = root.nestedWidgetIds[String(id)] === true
-    var helper = String(Qt.resolvedUrl("nested-widget-toggle.sh")).replace(/^file:\/\//, "")
+    var helper = String(Qt.resolvedUrl("../nested-widget-toggle.sh")).replace(/^file:\/\//, "")
     root.pluginToggleProcess.command = !value && nested
       ? ["setsid", "-f", helper, id, "disable"]
       : ["omarchy", "plugin", value ? "enable" : "disable", id]
@@ -2266,11 +2266,11 @@ Panel {
 
   Component.onCompleted: {
     console.log("Panel.qml loaded, filterMode=", root.filterMode, "rows=", root.pluginRows.length)
-    root.marketplaceHelperPath = String(Qt.resolvedUrl("marketplace-catalog.sh")).replace(/^file:\/\//, "")
-    root.updateHelperPath = String(Qt.resolvedUrl("plugin-state.sh")).replace(/^file:\/\//, "")
-    root.updateRunnerPath = String(Qt.resolvedUrl("update-helper.sh")).replace(/^file:\/\//, "")
-    root.folderLayoutHelperPath = String(Qt.resolvedUrl("plugin-folder-layout.py")).replace(/^file:\/\//, "")
-    root.autoCheckCoordinatorPath = String(Qt.resolvedUrl("auto-check-coordinator.sh")).replace(/^file:\/\//, "")
+    root.marketplaceHelperPath = String(Qt.resolvedUrl("../marketplace-catalog.sh")).replace(/^file:\/\//, "")
+    root.updateHelperPath = String(Qt.resolvedUrl("../plugin-state.sh")).replace(/^file:\/\//, "")
+    root.updateRunnerPath = String(Qt.resolvedUrl("../update-helper.sh")).replace(/^file:\/\//, "")
+    root.folderLayoutHelperPath = String(Qt.resolvedUrl("../plugin-folder-layout.py")).replace(/^file:\/\//, "")
+    root.autoCheckCoordinatorPath = String(Qt.resolvedUrl("../auto-check-coordinator.sh")).replace(/^file:\/\//, "")
     // The plugin list and marketplace catalog are not loaded here: the bar
     // builds one hidden instance of this panel per monitor at shell start,
     // and open() loads both anyway. The update badge only needs the status

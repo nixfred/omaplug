@@ -5,18 +5,18 @@ const path = require('node:path');
 const vm = require('node:vm');
 const { execFileSync } = require('node:child_process');
 
-const source = fs.readFileSync(path.join(__dirname, '../Panel.qml'), 'utf8');
+const source = fs.readFileSync(path.join(__dirname, '../ui/Panel.qml'), 'utf8');
 const temporary = fs.mkdtempSync(path.join(os.tmpdir(), 'omaplug-metadata-'));
 try {
   const context = vm.createContext({
     console, pluginRows: [], marketplaceMap: {},
     pluginManifestProcess: {}, scanPluginRepos() {},
     Quickshell: { env: () => temporary },
-    Qt: { resolvedUrl: (name) => 'file://' + path.join(__dirname, '..', name) }
+    Qt: { resolvedUrl: (name) => 'file://' + path.join(__dirname, '..', 'ui', name) }
   });
   context.root = context;
   context.Presentation = vm.createContext({});
-  vm.runInContext(fs.readFileSync(path.join(__dirname, '../panel/Presentation.js'), 'utf8')
+  vm.runInContext(fs.readFileSync(path.join(__dirname, '../ui/panel/Presentation.js'), 'utf8')
     .replace(/^\.pragma library\s*/, ''), context.Presentation);
   for (const name of ['parseCommandJson', 'applyPluginList', 'applyPluginMetadata', 'mergeMarketplaceMetadata', 'applyMarketplaceCatalog', 'basedOnFields', 'pluginIconFields', 'leadingIconGlyph']) {
     const start = source.indexOf('  function ' + name + '(');
@@ -143,7 +143,7 @@ try {
   assert.equal(context.pluginRepos[legacyRow.sourceKey], 'https://github.com/example/legacy.git');
   assert.equal(context.pluginRows.find(row => row.id === 'test.plugin').sourceKey, 'test plugin');
   console.log('plugin-metadata-test: ok');
-  const page = fs.readFileSync(path.join(__dirname, '../panel/updates/Page.qml'), 'utf8');
+  const page = fs.readFileSync(path.join(__dirname, '../ui/panel/updates/Page.qml'), 'utf8');
   const start = page.indexOf('  function verificationText(');
   vm.runInContext(page.slice(start, page.indexOf('\n  }', start) + 4), context);
   context.applyMarketplaceCatalog(JSON.stringify({ plugins: [{

@@ -2,7 +2,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
 const path = require('node:path');
-const source = fs.readFileSync(path.join(__dirname, '../panel/dialogs/Shortcut.qml'), 'utf8');
+const source = fs.readFileSync(path.join(__dirname, '../ui/panel/dialogs/Shortcut.qml'), 'utf8');
 const pressed = source.match(/Keys\.onPressed: function\(event\) \{([\s\S]*?)\n        \}\n        Keys\.onReleased/)[1];
 const released = source.match(/Keys\.onReleased: function\(event\) \{([\s\S]*?)\n        \}/)[1];
 const Qt = {Key_A: 65, Key_Z: 90, Key_0: 48, Key_9: 57, Key_F1: 0x1000030,
@@ -62,7 +62,7 @@ assert.deepEqual(saves[6], ['save', 'CTRL + ALT + SHIFT + SEMICOLON']);
 context.release({key: Qt.Key_Colon});
 
 // Feed the real process response handler a conflict, then a successful replacement.
-const panel = fs.readFileSync(path.join(__dirname, '../Panel.qml'), 'utf8');
+const panel = fs.readFileSync(path.join(__dirname, '../ui/Panel.qml'), 'utf8');
 const handler = panel.match(/property Process shortcutProcess: Process \{[\s\S]*?onExited: function\(exitCode\) \{([\s\S]*?)\n    \}\n  \}/)[1];
 const state = {shortcutSaved: '', shortcutPending: '', shortcutResult: ''};
 const output = {text: JSON.stringify({shortcut: '', pendingShortcut: 'SUPER + SHIFT + SLASH', message: 'Already assigned to Passwords.'})};

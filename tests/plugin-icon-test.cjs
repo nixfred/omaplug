@@ -10,7 +10,7 @@ const vm = require('node:vm');
 const { execFileSync } = require('node:child_process');
 
 const root = path.join(__dirname, '..');
-const source = fs.readFileSync(path.join(root, 'Panel.qml'), 'utf8');
+const source = fs.readFileSync(path.join(root, 'ui/Panel.qml'), 'utf8');
 const home = fs.mkdtempSync(path.join(os.tmpdir(), 'omaplug-icons-'));
 const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 8 8"><rect width="8" height="8"/></svg>';
 

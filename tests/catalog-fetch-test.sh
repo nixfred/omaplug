@@ -3,13 +3,13 @@
 set -euo pipefail
 
 ROOT=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
-PANEL="$ROOT/Panel.qml"
+PANEL="$ROOT/ui/Panel.qml"
 HELPER="$ROOT/marketplace-catalog.sh"
 TMP=$(mktemp -d)
 trap 'rm -rf -- "$TMP"' EXIT
 export XDG_CACHE_HOME="$TMP/cache"
 
-grep -Fq 'Qt.resolvedUrl("marketplace-catalog.sh")' "$PANEL"
+grep -Fq 'Qt.resolvedUrl("../marketplace-catalog.sh")' "$PANEL"
 grep -Fq 'marketplaceProcess.command = [root.marketplaceHelperPath]' "$PANEL"
 grep -Fq 'if (exitCode !== 0)' "$PANEL"
 grep -Fq '!Array.isArray(catalog.plugins)' "$PANEL"

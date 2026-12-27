@@ -2,7 +2,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
 
-const panel = fs.readFileSync(require('node:path').join(__dirname, '../Panel.qml'), 'utf8');
+const panel = fs.readFileSync(require('node:path').join(__dirname, '../ui/Panel.qml'), 'utf8');
 const start = panel.indexOf('  function parseCommandJson(text)');
 const end = panel.indexOf('\n  function applyPluginConfig', start);
 assert.notEqual(start, -1);

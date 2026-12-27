@@ -13,7 +13,7 @@ if not compiler:
     raise SystemExit(0)
 
 with tempfile.TemporaryDirectory(prefix="omaplug-qml-") as directory:
-    files = [root / "Panel.qml", root / "BarWidget.qml", *sorted((root / "panel").rglob("*.qml"))]
+    files = sorted((root / "ui").rglob("*.qml"))
     for source in files:
         output = Path(directory) / (source.name + "c")
         subprocess.run([compiler, "-o", output, source], check=True, timeout=30)

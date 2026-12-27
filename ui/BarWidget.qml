@@ -11,7 +11,7 @@ BarWidget {
     // The bar's findPanelWidget (Bar.qml) requires open/close/opened on the
     // bar-widget root, and the popout coordinator compares against
     // slot.activeItem — so the widget, not the nested panel, is the identity.
-    readonly property string version: "2.0.0"
+    readonly property string version: "2.0.1"
     readonly property bool opened: panelItem ? panelItem.opened === true : false
     readonly property int pendingUpdateCount: panelItem ? (panelItem.pendingUpdateCount || 0) : 0
 
@@ -71,7 +71,7 @@ BarWidget {
     // the 10s flag expiry) instead of waiting for the deferred timer.
     Process {
         id: reopenPending
-        command: ["python3", String(Qt.resolvedUrl("runtime-state.py")).replace(/^file:\/\//, ""), "reopen-pending"]
+        command: ["python3", String(Qt.resolvedUrl("../runtime-state.py")).replace(/^file:\/\//, ""), "reopen-pending"]
         running: true
         onExited: function(exitCode) { if (exitCode === 0) panelLoader.active = true }
     }

@@ -1,5 +1,9 @@
 # Release notes
 
+## 2.0.1 · 2026-12-26
+
+- The widget and panel now load from a dedicated UI directory. The shell can pick up the redesign on a rescan even when its QML cache still holds the old manager.
+
 ## 2.0.0 · 2026-12-26
 
 [Source snapshot](https://github.com/nixfred/omaplug/tree/milestone/omaplug-2026-12-26) · Based on upstream 1.7.15.

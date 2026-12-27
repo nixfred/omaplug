@@ -4,7 +4,7 @@ const path = require('node:path');
 const vm = require('node:vm');
 
 const context = vm.createContext({});
-vm.runInContext(fs.readFileSync(path.join(__dirname, '../panel/Presentation.js'), 'utf8')
+vm.runInContext(fs.readFileSync(path.join(__dirname, '../ui/panel/Presentation.js'), 'utf8')
   .replace(/^\.pragma library\s*/, ''), context);
 const rows = ['verified', 'pending', 'unverified', 'unknown', 'current'].map(id => ({ id, sourceKey: id }));
 const states = Object.fromEntries(rows.map(row => [row.id, row.id === 'current' ? 'CURRENT' : 'UPDATE']));

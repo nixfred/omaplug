@@ -4,10 +4,10 @@ const path = require('node:path');
 const vm = require('node:vm');
 
 const root = path.join(__dirname, '..');
-const panel = fs.readFileSync(path.join(root, 'Panel.qml'), 'utf8');
-const row = fs.readFileSync(path.join(root, 'panel/plugin/Row.qml'), 'utf8');
-const updates = fs.readFileSync(path.join(root, 'panel/updates/Page.qml'), 'utf8');
-const shortcutsPage = fs.readFileSync(path.join(root, 'panel/shortcuts/Page.qml'), 'utf8');
+const panel = fs.readFileSync(path.join(root, 'ui/Panel.qml'), 'utf8');
+const row = fs.readFileSync(path.join(root, 'ui/panel/plugin/Row.qml'), 'utf8');
+const updates = fs.readFileSync(path.join(root, 'ui/panel/updates/Page.qml'), 'utf8');
+const shortcutsPage = fs.readFileSync(path.join(root, 'ui/panel/shortcuts/Page.qml'), 'utf8');
 
 function loadFunction(context, source, name) {
   const start = source.indexOf('  function ' + name + '(');

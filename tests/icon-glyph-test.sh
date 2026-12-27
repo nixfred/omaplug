@@ -3,7 +3,7 @@
 set -euo pipefail
 
 ROOT=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
-PANEL="$ROOT/Panel.qml"
+PANEL="$ROOT/ui/Panel.qml"
 
 assert_contains() {
   local needle="$1"

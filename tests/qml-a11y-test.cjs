@@ -35,7 +35,7 @@ function qmlFiles(dir) {
 }
 
 let interactive = 0;
-for (const file of [path.join(root, 'Panel.qml'), ...qmlFiles(path.join(root, 'panel'))]) {
+for (const file of [path.join(root, 'ui/Panel.qml'), ...qmlFiles(path.join(root, 'ui/panel'))]) {
   const source = fs.readFileSync(file, 'utf8');
   for (const block of blocks(source, /\b(Button|ToggleSwitch)\s*\{/g)) {
     const where = `${path.relative(root, file)}:${block.line}`;
@@ -58,7 +58,7 @@ assert.ok(interactive > 20, 'expected to find the panel interactive controls');
 
 // Removing a shortcut clears the dialog's captured combo so it shows
 // "No shortcut assigned..." instead of the removed chord.
-const dialog = fs.readFileSync(path.join(root, 'panel/dialogs/Shortcut.qml'), 'utf8');
+const dialog = fs.readFileSync(path.join(root, 'ui/panel/dialogs/Shortcut.qml'), 'utf8');
 assert.match(dialog, /onSavedShortcutChanged:\s*if \(savedShortcut === ""\) capturedShortcut = ""/);
 assert.match(dialog, /actionRequested\("test", ""\)/);
 console.log('qml-a11y-test: ok');
