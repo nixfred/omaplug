@@ -30,3 +30,25 @@ with patch.object(runtime, "run", fake_run):
         else:
             raise AssertionError(url)
 print("review-repository-test: ok")
+
+# Shell status is independent of the CLI's enabled flag and never inferred by
+# substring. Two enabled clones cannot both own the same IPC target.
+plugins = [
+    {"id": "active", "enabled": True, "active": True, "kinds": ["bar"]},
+    {"id": "hidden", "enabled": True},
+    {"id": "lazy", "enabled": True},
+    {"id": "disabled", "enabled": False},
+    {"id": "service", "enabled": True},
+    {"id": "clone", "enabled": True, "clonedFrom": "service"},
+    {"id": "omarchy.idle", "enabled": True},
+]
+live = runtime.running_plugins(plugins, [{"id": "hidden", "visible": False}],
+                               {"service", "lazy-other", "disabled", "idle"})
+assert live["active"]["evidence"] == ["Active bar"]
+assert live["hidden"]["evidence"] == ["Loaded widget"]
+assert live["omarchy.idle"]["evidence"] == ["Live IPC"]
+for key in ("disabled", "lazy", "service", "clone"):
+    assert live[key]["evidence"] == []
+with patch.object(runtime.subprocess, "run", side_effect=OSError("offline")):
+    assert "error" in runtime.live_inventory()
+print("shell-evidence-test: ok")

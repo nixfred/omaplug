@@ -6,6 +6,7 @@ import QtQuick.Layouts
 import qs.Commons
 import qs.Commons as Commons
 import qs.Ui
+import ".." as Parts
 import "../Presentation.js" as Presentation
 import "../plugin" as Plugin
 
@@ -45,10 +46,16 @@ Item {
   signal openUrlRequested(string url)
   signal updatePluginRequested(string sourceKey)
   signal updateAllRequested
+  signal checkRequested
 
   visible: open
 
-  // Preserve scroll and delegate state after the page has been opened once.
+  property string filter: "all"
+  readonly property var available: rows.filter(p => updateStates[p.sourceKey] === "UPDATE")
+  readonly property var attention: rows.filter(p => ["ERROR", "LOCAL_CHANGES", "LOCAL"].indexOf(updateStates[p.sourceKey]) !== -1)
+  readonly property var results: filter === "available" ? available : filter === "attention" ? attention : rows
+
+  // Preserve the current page after the page has been opened once.
   property bool _stayLoaded: false
   onOpenChanged: {
     if (open) {
@@ -103,9 +110,9 @@ Item {
     var state = updateStates[key]
     if (state === "UPDATE") return Style.selectedStateColor(foreground, Commons.Color.accent)
     if (state === "ERROR") return Commons.Color.urgent
-    if (state === "CURRENT") return Qt.darker(foreground, 1.6)
-    if (state === "LOCAL_CHANGES" || state === "LOCAL") return Qt.darker(foreground, 1.5)
-    return Qt.darker(foreground, 1.4)
+    if (state === "CURRENT") return Util.alpha(foreground, 0.80)
+    if (state === "LOCAL_CHANGES" || state === "LOCAL") return Util.alpha(foreground, 0.80)
+    return Util.alpha(foreground, 0.80)
   }
 
   function verificationText(id, sourceKey) {
@@ -136,7 +143,7 @@ Item {
     if (status === "Verified") return Commons.Color.accent
     if (status === "Update Unverified" || status === "Modified")
       return Qt.hsla(0.12, 0.75, 0.55, 1)
-    return Qt.darker(foreground, 2.0)
+    return Util.alpha(foreground, 0.80)
   }
 
   // Swallows clicks that land in a gap between controls (margins, spacing,
@@ -180,12 +187,33 @@ Item {
             spacing: Style.space(8)
 
             Label {
-              text: "Check for updates"
+              text: "Plugin updates"
               color: page.foreground
               font.family: page.fontFamily
               font.pixelSize: Style.font.body
               font.bold: true
               Layout.fillWidth: true
+            }
+
+            Parts.Command {
+              text: "All " + page.rows.length
+              selected: page.filter === "all"
+              onClicked: { page.filter = "all"; updateList.pageNumber = 0 }
+            }
+            Parts.Command {
+              text: "Available " + page.available.length
+              selected: page.filter === "available"
+              onClicked: { page.filter = "available"; updateList.pageNumber = 0 }
+            }
+            Parts.Command {
+              text: "Review " + page.attention.length
+              selected: page.filter === "attention"
+              onClicked: { page.filter = "attention"; updateList.pageNumber = 0 }
+            }
+            Parts.Command {
+              text: page.checking ? "Checking…" : "Check again"
+              enabled: !page.checking && !page.updateRunning
+              onClicked: page.checkRequested()
             }
 
             Button {
@@ -230,76 +258,33 @@ Item {
             }
           }
 
-          ListView {
+          Parts.PagedList {
             id: updateList
             Layout.fillWidth: true
             Layout.fillHeight: true
-            clip: true
-            spacing: Style.space(4)
-            boundsBehavior: Flickable.StopAtBounds
-          boundsMovement: Flickable.StopAtBounds
-            model: page.rows
-            ScrollBar.vertical: ScrollBar {
-              policy: ScrollBar.AsNeeded
-              implicitWidth: Style.space(6)
-              contentItem: Rectangle {
-                implicitWidth: Style.space(6)
-                implicitHeight: Style.space(6)
-                radius: width / 2
-                color: Util.alpha(page.foreground, 0.45)
-              }
-            }
-
-            // Same six-rows-per-notch animated step as the main plugin list.
-            WheelHandler {
-              acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
-              onWheel: function(event) {
-                var touchpad = event.device && event.device.type === PointerDevice.TouchPad
-                var row = updateList.count > 0 ? updateList.contentHeight / updateList.count : Style.space(81)
-                var delta = 0
-                if (touchpad && event.pixelDelta.y !== 0) {
-                  delta = event.pixelDelta.y
-                } else if (event.angleDelta.y !== 0) {
-                  delta = (event.angleDelta.y / 120) * (row * 1.15)
-                } else if (event.pixelDelta.y !== 0) {
-                  delta = event.pixelDelta.y * 1.1
-                }
-                if (delta === 0) return
-                updateList.cancelFlick()
-                var limit = Math.max(0, updateList.contentHeight - updateList.height)
-                var current = updateScroll.running ? updateScroll.targetY : updateList.contentY
-                if ((current <= 0 && delta > 0) || (current >= limit && delta < 0)) {
-                  event.accepted = true
-                  return
-                }
-                var targetY = Math.max(0, Math.min(limit, current - delta))
-                updateScroll.targetY = targetY
-                updateScroll.restart()
-                event.accepted = true
-              }
-            }
-
-            SmoothedAnimation {
-              id: updateScroll
-              target: updateList
-              property: "contentY"
-              property real targetY: updateList.contentY
-              to: targetY
-              velocity: -1
-              maximumEasingTime: 120
-              reversingMode: SmoothedAnimation.Immediate
+            rowHeight: Style.space(76)
+            model: page.results
+            columns: width >= Style.space(920) ? 2 : 1
+            Label {
+              anchors.centerIn: parent
+              visible: page.results.length === 0
+              text: page.checking ? "Checking repositories…" : "No plugins in this group"
+              color: page.foreground
+              font.family: page.fontFamily
+              font.pixelSize: Style.font.body
             }
 
             delegate: Rectangle {
               id: updateRow
 
               required property var modelData
-              width: updateList.width
-              height: Math.max(Style.space(72), row.implicitHeight + Style.space(24))
+              width: updateList.cellWidth
+              height: updateList.rowHeight
               radius: Style.cornerRadius > 0 ? Style.cornerRadius : 4
               color: hover.hovered
                 ? Style.hoverFillFor(page.foreground, Commons.Color.accent)
-                : "transparent"
+                : Util.alpha(page.foreground, 0.04)
+              border.color: Util.alpha(page.foreground, 0.12)
 
               RowLayout {
                 id: row
@@ -488,7 +473,7 @@ Item {
                   readonly property string updateState: String(page.updateStates[updateRow.modelData.sourceKey] || "")
                   visible: updateState === "CURRENT" || updateState === "UPDATE" || updateState === "LOCAL_CHANGES"
                     || updateState === "LOCAL" || updateState === "ERROR"
-                  text: updateState === "UPDATE" ? "\uEAC2 UPDATE" : "\uF00C"
+                  text: updateState === "UPDATE" ? "Update" : updateState === "CURRENT" ? "\uf00c" : "\uf071"
                   enabled: updateState === "UPDATE" && !page.updateRunning
                   onClicked: page.updatePluginRequested(updateRow.modelData.sourceKey)
                   bordered: true
@@ -530,25 +515,20 @@ Item {
                 ? (page.pendingCount > 0
                     ? "Checking… " + page.pendingCount + " update" + (page.pendingCount > 1 ? "s" : "") + " found"
                     : "Checking…")
+                : page.rows.length && Object.keys(page.updateStates).length === 0 ? "Ready to check"
                 : (page.pendingCount > 0
                     ? page.pendingCount + " update" + (page.pendingCount > 1 ? "s" : "") + " available"
                     : "No updates available")
-              color: Qt.darker(page.foreground, 1.5)
+              color: Util.alpha(page.foreground, 0.76)
               font.family: page.fontFamily
               font.pixelSize: Style.font.bodySmall
             }
 
-            Label {
-              visible: page.summary !== ""
-              text: page.summary
-              textFormat: Text.PlainText
-              color: Style.selectedStateColor(page.foreground, Commons.Color.accent)
-              font.family: page.fontFamily
-              font.pixelSize: Style.font.bodySmall
-            }
-
-            Item {
+            Parts.Readout {
               Layout.fillWidth: true
+              text: page.summary
+              fontFamily: page.fontFamily
+              foreground: page.foreground
             }
 
             Button {

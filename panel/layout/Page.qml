@@ -6,6 +6,7 @@ import QtQuick.Layouts
 import qs.Commons
 import qs.Commons as Commons
 import qs.Ui
+import ".." as Parts
 
 // Bar-layout board: the bar sections plus a plugin-folder drop target. Drag a
 // chip to reorder, move sections, or tuck it into the dropdown folder.
@@ -118,7 +119,7 @@ Item {
       spacing: Style.space(8)
 
       Label {
-        text: "Bar Layout"
+        text: "Bar layout   ·   Drag to move, or use the arrow keys to reorder"
         color: board.foreground
         font.family: board.fontFamily
         font.pixelSize: Style.font.bodySmall
@@ -144,10 +145,10 @@ Item {
     }
 
     Label {
-      text: "Drag widgets to reorder them or move them between bar sections. Drag a widget into Plugin Folder to hide its icon while keeping it enabled."
+      text: "The plugin folder keeps a widget enabled and moves its icon into the bar dropdown."
       textFormat: Text.PlainText
       wrapMode: Text.WordWrap
-      color: Qt.darker(board.foreground, 1.5)
+      color: Util.alpha(board.foreground, 0.76)
       font.family: board.fontFamily
       font.pixelSize: Style.font.caption
       Layout.fillWidth: true
@@ -180,7 +181,7 @@ Item {
           Label {
             text: ({ centerBegin: "CENTER LEFT", centerEnd: "CENTER RIGHT", folder: "PLUGIN FOLDER" }[column.section]
               || column.section.toUpperCase())
-            color: board.foreground
+            color: Commons.Color.accent
             font.family: board.fontFamily
             font.pixelSize: Style.font.caption
             font.bold: true
@@ -206,25 +207,20 @@ Item {
               anchors.centerIn: parent
               width: parent.width - Style.space(20)
               text: "Drop widgets here\nto add them to the bar dropdown"
-              color: Qt.darker(board.foreground, 1.5)
+              color: Util.alpha(board.foreground, 0.76)
               font.family: board.fontFamily
               font.pixelSize: Style.font.caption
               horizontalAlignment: Text.AlignHCenter
               wrapMode: Text.WordWrap
             }
 
-            ListView {
+            Parts.PagedList {
               id: sectionList
               anchors.fill: parent
               anchors.margins: Style.space(6)
-              clip: true
-              spacing: Style.space(4)
               model: column.entries
-              // The board manages its own drop markers; never show the
-              // view's own current-item highlight or keep a selection.
-              currentIndex: -1
-              highlight: null
-              keyNavigationEnabled: false
+              compact: true
+              rowHeight: Style.space(34)
               z: 1
 
               Component.onCompleted: board.registerList(column.section, sectionList)
@@ -234,18 +230,19 @@ Item {
                 required property var modelData
                 required property int index
 
+                readonly property int position: sectionList.first + index
                 readonly property string widgetId: modelData.id
                 readonly property string widgetName: modelData.name
                 readonly property bool isDragged: board.dragId === widgetId
                 // Insertion line sits above this chip.
                 readonly property bool showLineAbove: board.dragId !== ""
                   && board.dropSection === column.section
-                  && board.dropIndex === index
+                  && board.dropIndex === chip.position
                 // Insertion line sits below the last chip.
                 readonly property bool showLineBelow: board.dragId !== ""
                   && board.dropSection === column.section
-                  && board.dropIndex === index + 1
-                  && index === sectionList.count - 1
+                  && board.dropIndex === chip.position + 1
+                  && chip.position === sectionList.end - 1
 
                 width: sectionList.width
                 // Fixed height: the drop line is an overlay and never
@@ -253,23 +250,23 @@ Item {
                 height: Style.space(34)
                 activeFocusOnTab: true
                 Accessible.role: Accessible.ListItem
-                Accessible.name: widgetName + ", position " + (index + 1) + " of " + sectionList.count
+                Accessible.name: widgetName + ", position " + (chip.position + 1) + " of " + sectionList.count
                 Accessible.description: "Use Up and Down to reorder, or drag to move between sections"
                 Keys.onUpPressed: function(event) {
-                  if (board.dragId !== "" || index <= 0) return
+                  if (board.dragId !== "" || chip.position <= 0) return
                   event.accepted = true
-                  board.dropRequested(widgetId, column.section, index - 1)
+                  board.dropRequested(widgetId, column.section, chip.position - 1)
                 }
                 Keys.onDownPressed: function(event) {
-                  if (board.dragId !== "" || index >= sectionList.count - 1) return
+                  if (board.dragId !== "" || chip.position >= sectionList.count - 1) return
                   event.accepted = true
-                  board.dropRequested(widgetId, column.section, index + 1)
+                  board.dropRequested(widgetId, column.section, chip.position + 1)
                 }
 
                 Rectangle {
                   id: chipCard
                   anchors.fill: parent
-                  radius: height / 2
+                  radius: Style.space(6)
                   color: chip.isDragged
                     ? Util.alpha(Commons.Color.accent, 0.25)
                     : Style.normalFillFor(board.foreground, Commons.Color.accent)
@@ -289,7 +286,7 @@ Item {
 
                     Text {
                       text: "⋮⋮"
-                      color: Qt.darker(board.foreground, 1.4)
+                      color: Util.alpha(board.foreground, 0.76)
                       font.family: board.fontFamily
                       font.pixelSize: Style.font.caption
                       Layout.alignment: Qt.AlignVCenter
@@ -312,8 +309,6 @@ Item {
                     id: chipMouse
                     anchors.fill: parent
                     hoverEnabled: true
-                    // The enclosing ListView steals press-and-move for
-                    // scrolling otherwise; keep the grab for dragging.
                     preventStealing: true
                     // Arrow at rest so chips read as a plain list; the hand
                     // only appears while a drag is actually in flight.
@@ -339,10 +334,8 @@ Item {
                       if (!dragging
                         && (Math.abs(mouse.x - pressX) > 6 || Math.abs(mouse.y - pressY) > 6)) {
                         dragging = true
-                        // NOTE: bare `index` — the Repeater context property.
-                        // `chip.index` does not resolve and breaks drop math.
                         var start = board.mapFromItem(chip, mouse.x, mouse.y)
-                        board.startDrag(chip.widgetId, chip.widgetName, column.section, index, start.x, start.y)
+                        board.startDrag(chip.widgetId, chip.widgetName, column.section, chip.position, start.x, start.y)
                       }
                       if (dragging) {
                         var p = board.mapFromItem(chip, mouse.x, mouse.y)

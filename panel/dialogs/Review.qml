@@ -8,6 +8,7 @@ import Quickshell.Io
 import qs.Commons
 import qs.Commons as Commons
 import qs.Ui
+import ".." as Parts
 
 Rectangle {
   id: dialog
@@ -104,9 +105,9 @@ Rectangle {
       }
 
       Text {
-        text: "Plugins run as arbitrary, unsandboxed code inside your omarchy-shell process. Only add repos you trust — review the code before you enable the plugin."
+        text: "Plugins run as arbitrary, unsandboxed code inside your omarchy-shell process. Review the repository before enabling a plugin. Only install code you trust."
         textFormat: Text.PlainText
-        color: Qt.darker(dialog.foreground, 1.6)
+        color: Util.alpha(dialog.foreground, 0.78)
         font.family: dialog.fontFamily
         font.pixelSize: Style.font.bodySmall
         Layout.fillWidth: true
@@ -145,17 +146,13 @@ Rectangle {
         }
       }
 
-      Text {
-        visible: dialog.result !== ""
+      Parts.Readout {
+        visible: text !== ""
         text: dialog.result
-        textFormat: Text.PlainText
-        color: dialog.running ? dialog.foreground
-          : (dialog.failed ? Commons.Color.urgent
-            : Style.selectedStateColor(dialog.foreground, Commons.Color.accent))
-        font.family: dialog.fontFamily
-        font.pixelSize: Style.font.caption
         Layout.fillWidth: true
-        wrapMode: Text.WordWrap
+        lines: 4
+        foreground: dialog.failed ? Commons.Color.urgent : dialog.foreground
+        fontFamily: dialog.fontFamily
       }
 
       RowLayout {

@@ -134,7 +134,7 @@ Rectangle {
         Accessible.role: Accessible.Button
         Accessible.name: text !== "" ? text : tooltipText
         visible: menu.plugin && menu.pluginEnabled
-          && /(^|,)(bar-widget|panel|overlay|menu)(,|$)/.test(String(menu.plugin.kinds))
+          && /(^|,\s*)(bar-widget|panel|overlay|menu)(,|$)/.test(String(menu.plugin.kinds))
         text: "Keyboard shortcut"
         foreground: menu.foreground
         fontFamily: menu.fontFamily

@@ -6,6 +6,7 @@ import QtQuick.Layouts
 import qs.Commons
 import qs.Commons as Commons
 import qs.Ui
+import ".." as Parts
 import "../Presentation.js" as Presentation
 import "../plugin" as Plugin
 
@@ -176,10 +177,10 @@ Item {
 
     Label {
       Layout.fillWidth: true
-      text: "Choose a plugin to set or change its keyboard shortcut. Shortcuts are saved in Hyprland's bindings.lua."
+      text: "Choose an enabled plugin to set its Hyprland shortcut. Search by name or key combination."
       textFormat: Text.PlainText
       wrapMode: Text.WordWrap
-      color: Qt.darker(page.foreground, 1.5)
+      color: Util.alpha(page.foreground, 0.76)
       font.family: page.fontFamily
       font.pixelSize: Style.font.caption
     }
@@ -253,7 +254,7 @@ Item {
       }
     }
 
-    Label {
+    Parts.Readout {
       Layout.fillWidth: true
       text: page.loading ? "Loading shortcuts…"
         : page.errorText !== "" ? page.errorText
@@ -261,37 +262,22 @@ Item {
           + (page.filteredRows.length === page.rows.length
             ? " plugin" + (page.rows.length === 1 ? "" : "s")
             : " of " + page.rows.length + " plugin" + (page.rows.length === 1 ? "" : "s"))
-      textFormat: Text.PlainText
-      wrapMode: Text.WordWrap
       visible: page.loading || page.errorText !== "" || page.rows.length > 0
-      color: page.errorText !== "" && !page.loading
+      foreground: page.errorText !== "" && !page.loading
         ? Commons.Color.urgent
-        : Qt.darker(page.foreground, 1.5)
-      font.family: page.fontFamily
-      font.pixelSize: Style.font.caption
+        : Util.alpha(page.foreground, 0.76)
+      fontFamily: page.fontFamily
     }
 
-    ListView {
+    Parts.PagedList {
       id: shortcutList
       Layout.fillWidth: true
       Layout.fillHeight: true
-      clip: true
-      spacing: Style.space(4)
-      boundsBehavior: Flickable.StopAtBounds
-      boundsMovement: Flickable.StopAtBounds
       visible: page.filteredRows.length > 0
       model: page.filteredRows
-
-      ScrollBar.vertical: ScrollBar {
-        policy: ScrollBar.AsNeeded
-        implicitWidth: Style.space(6)
-        contentItem: Rectangle {
-          implicitWidth: Style.space(6)
-          implicitHeight: Style.space(6)
-          radius: width / 2
-          color: Util.alpha(page.foreground, 0.45)
-        }
-      }
+      rowHeight: Style.space(61)
+      columns: width >= Style.space(900) ? 2 : 1
+      onModelChanged: pageNumber = 0
 
       delegate: Rectangle {
         id: row
@@ -302,12 +288,13 @@ Item {
         readonly property string shortcut: page.shortcutFor(modelData.id)
         readonly property bool assigned: shortcut !== ""
 
-        width: shortcutList.width
-        height: Math.max(Style.space(62), rowContent.implicitHeight + Style.space(20))
+        width: shortcutList.cellWidth
+        height: shortcutList.rowHeight
         radius: Style.cornerRadius > 0 ? Style.cornerRadius : 4
         color: hover.hovered
           ? Style.hoverFillFor(page.foreground, Commons.Color.accent)
-          : "transparent"
+          : Util.alpha(page.foreground, 0.04)
+        border.color: Util.alpha(page.foreground, 0.12)
 
         RowLayout {
           id: rowContent
@@ -362,7 +349,7 @@ Item {
               text: Presentation.kindLabel(row.modelData.kinds, page.knownKinds)
               textFormat: Text.PlainText
               visible: text !== ""
-              color: Qt.darker(page.foreground, 2.0)
+              color: Util.alpha(page.foreground, 0.76)
               font.family: page.fontFamily
               font.pixelSize: Style.font.caption
               elide: Label.ElideRight
@@ -388,7 +375,7 @@ Item {
               anchors.centerIn: parent
               text: row.assigned ? row.shortcut : "Unassigned"
               textFormat: Text.PlainText
-              color: row.assigned ? Commons.Color.accent : Qt.darker(page.foreground, 1.8)
+              color: row.assigned ? Commons.Color.accent : Util.alpha(page.foreground, 0.76)
               font.family: page.fontFamily
               font.pixelSize: Style.font.caption
               font.bold: row.assigned
@@ -438,7 +425,7 @@ Item {
         : "No plugins match your filter or search."
       textFormat: Text.PlainText
       wrapMode: Text.WordWrap
-      color: Qt.darker(page.foreground, 1.5)
+      color: Util.alpha(page.foreground, 0.76)
       font.family: page.fontFamily
       font.pixelSize: Style.font.bodySmall
     }

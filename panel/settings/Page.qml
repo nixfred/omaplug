@@ -6,6 +6,7 @@ import QtQuick.Layouts
 import qs.Commons
 import qs.Commons as Commons
 import qs.Ui
+import ".." as Parts
 
 Item {
   id: page
@@ -45,128 +46,131 @@ Item {
     onCloseRequested: page.closeRequested()
   }
 
-  ColumnLayout {
+  component Section: Rectangle {
+    Layout.fillWidth: true
+    Layout.fillHeight: true
+    Layout.preferredWidth: 1
+    Layout.minimumWidth: 0
+    radius: Style.space(9)
+    border.color: Util.alpha(Commons.Color.accent, 0.36)
+    color: Util.alpha(Commons.Color.accent, 0.045)
+  }
+  component Heading: Text {
+    color: Commons.Color.accent
+    font.family: page.fontFamily
+    font.pixelSize: Style.font.title
+    font.bold: true
+  }
+  component Explanation: Text {
+    Layout.fillWidth: true
+    textFormat: Text.PlainText
+    color: Util.alpha(page.foreground, 0.82)
+    font.family: page.fontFamily
+    font.pixelSize: Style.font.bodySmall
+    wrapMode: Text.WordWrap
+  }
+  RowLayout {
     anchors.fill: parent
-    anchors.margins: Style.space(16)
     anchors.topMargin: page.topInset
-    spacing: Style.space(10)
-
-    RowLayout {
-      Layout.fillWidth: true
-      Label {
-        text: "Settings"
-        Layout.fillWidth: true
-        color: page.foreground
-        font.family: page.fontFamily
-        font.pixelSize: Style.font.body
-        font.bold: true
+    spacing: Style.space(12)
+    Section {
+      ColumnLayout {
+        anchors.fill: parent
+        anchors.margins: Style.space(16)
+        spacing: Style.space(12)
+        Heading { text: "Shell integration" }
+        Toggle {
+          Layout.fillWidth: true
+          label: "Show in Omarchy menu"
+          description: "Add an entry for the Plugin Manager."
+          checked: page.menuEnabled
+          enabled: !page.menuBusy
+          foreground: page.foreground
+          accent: Commons.Color.accent
+          fontFamily: page.fontFamily
+          onClicked: page.menuEnabledRequested(!page.menuEnabled)
+        }
+        Parts.Readout {
+          Layout.fillWidth: true
+          lines: 2
+          text: page.menuBusy ? "Updating menu setting…" : page.menuStatus
+          fontFamily: page.fontFamily
+          foreground: page.foreground
+        }
+        Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: Util.alpha(page.foreground, 0.15) }
+        Heading { text: "How live status works" }
+        Explanation { text: "Running now shows loaded widgets, active bars and plugins with a live shell command. OmaPlug checks every five seconds while open." }
+        Explanation { text: "Unconfirmed means the plugin is enabled but the shell has no visible signal for it. Some plugins load on demand." }
+        Item { Layout.fillHeight: true }
+        RowLayout {
+          Explanation { text: "OmaPlug v" + page.pluginVersion }
+          Parts.Command {
+            text: "Release notes ↗"
+            onClicked: page.openUrlRequested("https://github.com/nixfred/omaplug/blob/main/CHANGELOG.md")
+          }
+        }
       }
-      Button {
-        focusable: true
-        Accessible.role: Accessible.Button
-        Accessible.name: text !== "" ? text : tooltipText
-        text: "Back"
-        foreground: page.foreground
-        accent: Commons.Color.accent
-        fontFamily: page.fontFamily
-        fontSize: Style.font.bodySmall
-        onClicked: page.closeRequested()
-      }
     }
-
-    Toggle {
-      Layout.fillWidth: true
-      label: "Show Plugin Manager in Omarchy menu"
-      description: "Find Omaplug in the Omarchy menu. Keep the plugin enabled to open it."
-      checked: page.menuEnabled
-      enabled: !page.menuBusy
-      foreground: page.foreground
-      accent: Commons.Color.accent
-      fontFamily: page.fontFamily
-      onClicked: page.menuEnabledRequested(!page.menuEnabled)
-    }
-    Label {
-      Layout.fillWidth: true
-      visible: text !== ""
-      text: page.menuBusy ? "Updating menu setting…" : page.menuStatus
-      textFormat: Text.PlainText
-      wrapMode: Text.WordWrap
-      color: page.foreground
-      font.family: page.fontFamily
-      font.pixelSize: Style.font.caption
-    }
-    Toggle {
-      Layout.fillWidth: true
-      label: "Auto-check for updates"
-      description: "Check for plugin updates in the background."
-      checked: page.autoCheckEnabled
-      enabled: !page.settingsBusy
-      foreground: page.foreground
-      accent: Commons.Color.accent
-      fontFamily: page.fontFamily
-      onClicked: page.autoCheckEnabledRequested(!page.autoCheckEnabled)
-    }
-    ButtonGroup {
-      visible: page.autoCheckEnabled
-      enabled: !page.settingsBusy
-      options: [1, 3, 6, 12, 24].map(function(h) {
-        return { value: String(h), label: "Every " + h + "h" }
-      })
-      value: String(page.autoCheckIntervalHours)
-      foreground: page.foreground
-      accent: Commons.Color.accent
-      fontFamily: page.fontFamily
-      fontSize: Style.font.caption
-      onChanged: function(value) { page.autoCheckIntervalRequested(Number(value)) }
-    }
-    Dropdown {
-      id: updateScopeDropdown
-      Layout.fillWidth: true
-      enabled: !page.settingsBusy
-      label: "Update scope"
-      value: page.bulkUpdateScope
-      options: [
-        { value: "verified", label: "Verified only" },
-        { value: "pending", label: "Verified + Update Unverified" },
-        { value: "all", label: "All plugins" }
-      ]
-      foreground: page.foreground
-      background: page.panelBackground
-      popupBorder: Util.alpha(page.foreground, 0.2)
-      accent: Commons.Color.accent
-      fontFamily: page.fontFamily
-      onChanged: function(value) { page.bulkUpdateScopeRequested(value) }
-    }
-    Label {
-      Layout.fillWidth: true
-      text: "Choose which plugins are included in bulk updates. Individual updates are unchanged."
-      wrapMode: Text.WordWrap
-      color: page.foreground
-      font.family: page.fontFamily
-      font.pixelSize: Style.font.caption
-    }
-    Item { Layout.fillHeight: true }
-    RowLayout {
-      Layout.fillWidth: true
-      Text {
-        text: "Omaplug v" + page.pluginVersion + " ·"
-        textFormat: Text.PlainText
-        color: page.foreground
-        font.family: page.fontFamily
-        font.pixelSize: Style.font.caption
-        Layout.fillWidth: true
-        horizontalAlignment: Text.AlignRight
-      }
-      Button {
-        focusable: true
-        Accessible.role: Accessible.Button
-        Accessible.name: text !== "" ? text : tooltipText
-        text: "Release notes"
-        foreground: page.foreground
-        accent: Commons.Color.accent
-        fontFamily: page.fontFamily
-        fontSize: Style.font.caption
-        onClicked: page.openUrlRequested("https://github.com/fross100/omaplug/releases/tag/v" + encodeURIComponent(page.pluginVersion))
+    Section {
+      ColumnLayout {
+        anchors.fill: parent
+        anchors.margins: Style.space(16)
+        spacing: Style.space(12)
+        Heading { text: "Update policy" }
+        Toggle {
+          Layout.fillWidth: true
+          label: "Check automatically"
+          description: "Show an update badge in the bar."
+          checked: page.autoCheckEnabled
+          enabled: !page.settingsBusy
+          foreground: page.foreground
+          accent: Commons.Color.accent
+          fontFamily: page.fontFamily
+          onClicked: page.autoCheckEnabledRequested(!page.autoCheckEnabled)
+        }
+        Explanation { text: "Check interval" }
+        RowLayout {
+          Layout.fillWidth: true
+          spacing: Style.space(5)
+          Repeater {
+            model: [1, 3, 6, 12, 24]
+            Parts.Command {
+              required property int modelData
+              Layout.fillWidth: true
+              text: modelData + "h"
+              hint: "Check every " + modelData + " hours"
+              selected: page.autoCheckIntervalHours === modelData
+              enabled: page.autoCheckEnabled && !page.settingsBusy
+              onClicked: page.autoCheckIntervalRequested(modelData)
+            }
+          }
+        }
+        Dropdown {
+          id: updateScopeDropdown
+          Layout.fillWidth: true
+          enabled: !page.settingsBusy
+          label: "Bulk updates"
+          value: page.bulkUpdateScope
+          options: [
+            { value: "verified", label: "Verified only" },
+            { value: "pending", label: "Verified + Update Unverified" },
+            { value: "all", label: "All plugins" }
+          ]
+          foreground: page.foreground
+          background: page.panelBackground
+          popupBorder: Util.alpha(page.foreground, 0.2)
+          accent: Commons.Color.accent
+          fontFamily: page.fontFamily
+          onChanged: value => page.bulkUpdateScopeRequested(value)
+        }
+        Explanation {
+          text: page.bulkUpdateScope === "verified" ? "Only incoming commits verified by the Marketplace are eligible."
+            : page.bulkUpdateScope === "pending" ? "Includes listed updates awaiting verification. Review the code before updating."
+            : "Includes all available updates, even unlisted or unverified sources."
+        }
+        Explanation { text: "You can always update an individual plugin from its details." }
+        Item { Layout.fillHeight: true }
+        Parts.Command { Layout.alignment: Qt.AlignRight; text: "Back to Library"; onClicked: page.closeRequested() }
       }
     }
   }

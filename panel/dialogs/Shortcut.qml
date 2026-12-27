@@ -7,6 +7,7 @@ import Quickshell.Wayland
 import qs.Commons
 import qs.Commons as Commons
 import qs.Ui
+import ".." as Parts
 
 Rectangle {
   id: dialog
@@ -50,7 +51,7 @@ Rectangle {
 
   Rectangle {
     anchors.centerIn: parent
-    width: Math.min(parent.width - Style.space(32), Style.space(420))
+    width: Math.min(parent.width - Style.space(32), Style.space(520))
     height: content.implicitHeight + Style.space(32)
     color: dialog.panelBackground
     radius: Style.cornerRadius
@@ -209,17 +210,13 @@ Rectangle {
       }
       RowLayout {
         spacing: Style.space(8)
-        Label {
-          visible: dialog.result !== ""
+        Parts.Readout {
+          visible: text !== ""
           text: dialog.result
           Layout.fillWidth: true
-          horizontalAlignment: Text.AlignLeft
-          wrapMode: Text.WordWrap
-          color: /\bremoved\b/.test(dialog.result) ? Commons.Color.accent
-            : /saved|Available|No shortcut/.test(dialog.result) ? Commons.Color.accent
-            : Commons.Color.urgent
-          font.family: dialog.fontFamily
-          font.pixelSize: Style.font.caption
+          lines: 3
+          foreground: /saved|removed|Available|No shortcut/.test(dialog.result) ? Commons.Color.accent : dialog.foreground
+          fontFamily: dialog.fontFamily
         }
         Button {
           focusable: true

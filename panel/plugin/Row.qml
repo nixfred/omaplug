@@ -6,14 +6,18 @@ import QtQuick.Layouts
 import qs.Commons
 import qs.Commons as Commons
 import qs.Ui
+import ".." as Parts
 import "../Presentation.js" as Presentation
 
 Item {
   id: pluginRow
 
   required property var modelData
-  required property int index
-  required property int rowCount
+  required property string stateLabel
+  required property var evidence
+  required property color liveColor
+  required property bool checked
+  signal shortcutRequested()
   required property var marketplaceEntry
   required property bool marketplaceUnavailable
   required property string localCommit
@@ -27,7 +31,7 @@ Item {
   required property bool removingPlugin
   required property bool pluginEnabled
   required property bool updateRunning
-  required property string updatingId
+  required property bool isManager
   required property string icon
   required property string iconFile
   required property var knownKinds
@@ -59,398 +63,171 @@ Item {
     : Presentation.normalizedGitHubUrl(modelData.basedOnUrl)
   readonly property string kindLabel: Presentation.kindLabel(modelData.kinds, knownKinds)
 
-  height: card.height + Style.space(9)
+  readonly property color muted: Util.alpha(foreground, 0.76)
+  readonly property color accent: Commons.Color.accent
+  readonly property bool compact: height < Style.space(330)
+  readonly property string trust: modelData.firstParty ? "Built into Omarchy"
+    : marketplaceUnavailable ? "Marketplace unavailable"
+    : verified ? "Verified commit" : pluginRow.modified ? "Modified"
+    : updateUnverified ? "Unverified update" : listed ? "Listed, unverified" : "Unlisted"
 
-  Rectangle {
-    id: card
-
-    width: parent.width
-    height: Math.max(Style.space(72), content.implicitHeight + Style.space(24))
-    clip: true
-    radius: Style.cornerRadius > 0 ? Style.cornerRadius : 4
-    color: hover.hovered
-      ? Style.hoverFillFor(pluginRow.foreground, Commons.Color.accent)
-      : "transparent"
-
-    RowLayout {
-      id: content
-
+  component Caption: Text {
+    textFormat: Text.PlainText
+    color: pluginRow.foreground
+    font.family: pluginRow.fontFamily
+    font.pixelSize: Style.font.bodySmall
+  }
+  component Rule: Rectangle {
+    Layout.fillWidth: true
+    implicitHeight: 1
+    color: Util.alpha(pluginRow.foreground, 0.16)
+  }
+  component Detail: Parts.Readout {
+    Layout.fillWidth: true
+    foreground: pluginRow.muted
+    fontFamily: pluginRow.fontFamily
+  }
+  component Credit: Caption {
+    property string url
+    color: url ? pluginRow.accent : pluginRow.muted
+    activeFocusOnTab: !!url
+    font.underline: activeFocus || hit.containsMouse
+    Accessible.role: url ? Accessible.Link : Accessible.StaticText
+    Accessible.name: text
+    Keys.onReturnPressed: if (url) pluginRow.openUrlRequested(url)
+    MouseArea {
+      id: hit
       anchors.fill: parent
-      anchors.leftMargin: Style.space(10)
-      anchors.topMargin: Style.space(10)
-      anchors.rightMargin: Style.space(10)
-      anchors.bottomMargin: Style.space(10)
-      spacing: Style.space(10)
-
-      Button {
-        focusable: true
-        Accessible.role: Accessible.Button
-        Accessible.name: pluginRow.selectedForRemoval
-          ? "Deselect plugin for removal" : "Select plugin for removal"
-        visible: pluginRow.removeSelectMode
-        text: pluginRow.selectedForRemoval ? "\uf14a" : "\uf0c8"
-        tooltipText: "Select plugin for removal"
-        enabled: !pluginRow.removingPlugin
-        Layout.alignment: Qt.AlignVCenter
-        foreground: pluginRow.foreground
-        accent: Commons.Color.accent
-        fontFamily: pluginRow.fontFamily
-        fontSize: Style.font.bodySmall
-        horizontalPadding: Style.space(6)
-        verticalPadding: Style.space(3)
-        onClicked: pluginRow.removalSelectionRequested(pluginRow.modelData.id)
-      }
-
-      Item {
-        Layout.preferredWidth: Style.space(28)
-        Layout.preferredHeight: Style.space(28)
-        Layout.alignment: Qt.AlignVCenter
-
-        ToolTip.text: pluginRow.updateDetail !== ""
-          ? "Update check: " + pluginRow.updateDetail.replace(/-/g, " ") : ""
-        ToolTip.visible: iconHover.hovered && pluginRow.updateDetail !== ""
-        ToolTip.delay: 400
-
-        HoverHandler {
-          id: iconHover
-        }
-
-        Rectangle {
-          x: 0
-          y: 0
-          width: Style.space(28)
-          height: Style.space(28)
-          radius: 6
-          clip: true
-          color: Presentation.iconColor(pluginRow.modelData.name)
-
-          IconGlyph {
-            visible: !ownIcon.visible
-            text: pluginRow.icon || pluginRow.modelData.name.trim().charAt(0).toUpperCase()
-            font.family: pluginRow.fontFamily
-            font.pixelSize: Style.font.bodySmall
-          }
-
-          IconImage {
-            id: ownIcon
-            path: pluginRow.iconFile
-          }
-        }
-
-        Rectangle {
-          visible: ["UPDATE", "ERROR", "LOCAL_CHANGES", "LOCAL"].indexOf(pluginRow.updateState) !== -1
-          x: -2
-          y: -2
-          width: 8
-          height: 8
-          radius: 4
-          color: pluginRow.updateState === "ERROR" ? Commons.Color.urgent
-            : pluginRow.updateState === "UPDATE" ? Commons.Color.accent
-            : Qt.darker(pluginRow.foreground, 1.8)
-          border.color: pluginRow.foreground
-          border.width: 1
-          z: 1
-        }
-      }
-
-      ColumnLayout {
-        // preferredWidth 0 + fillWidth: take leftover row space instead of the
-        // description's single-line implicitWidth (otherwise Wrap/Elide never
-        // bind and card.clip cuts mid-word with no ellipsis).
-        Layout.fillWidth: true
-        Layout.preferredWidth: 0
-        Layout.minimumWidth: 0
-        Layout.alignment: Qt.AlignVCenter
-        spacing: Style.space(2)
-
-        Item {
-          id: nameRow
-          Layout.fillWidth: true
-          implicitHeight: Math.max(nameLabel.implicitHeight,
-            verificationBadge.visible ? verificationBadge.implicitHeight : 0,
-            versionLabel.visible ? versionLabel.implicitHeight : 0)
-          readonly property real spacing: Style.space(8)
-
-          Label {
-            id: nameLabel
-            text: pluginRow.modelData.name
-            textFormat: Text.PlainText
-            color: pluginRow.foreground
-            font.family: pluginRow.fontFamily
-            font.pixelSize: Style.font.body
-            font.bold: true
-            // Keep short names adjacent to their metadata. Long names use
-            // only the space left after the badge/version, then elide.
-            anchors.left: parent.left
-            anchors.verticalCenter: parent.verticalCenter
-            width: Math.min(implicitWidth, Math.max(0, nameRow.width
-              - (verificationBadge.visible ? verificationBadge.implicitWidth + nameRow.spacing : 0)
-              - (versionLabel.visible ? versionLabel.implicitWidth + nameRow.spacing : 0)))
-            elide: Label.ElideRight
-
-            // Full name only when elided · matches author/ListingLinks ToolTip style.
-            ToolTip.text: truncated ? Presentation.tooltipText(text) : ""
-            ToolTip.visible: nameHover.hovered && truncated
-            ToolTip.delay: 400
-
-            HoverHandler {
-              id: nameHover
-            }
-          }
-
-          Rectangle {
-            id: verificationBadge
-            visible: pluginRow.listed || pluginRow.marketplaceUnavailable
-            anchors.left: nameLabel.right
-            anchors.leftMargin: nameRow.spacing
-            anchors.verticalCenter: parent.verticalCenter
-            radius: height / 2
-            implicitWidth: badgeContent.implicitWidth + Style.space(10)
-            implicitHeight: Style.space(16)
-            color: pluginRow.updateUnverified || pluginRow.modified
-              ? Qt.rgba(0.85, 0.65, 0.13, 0.18)
-              : pluginRow.verified
-                ? Util.alpha(Commons.Color.accent, 0.18)
-              : Qt.rgba(pluginRow.foreground.r, pluginRow.foreground.g, pluginRow.foreground.b, 0.08)
-
-            Row {
-              id: badgeContent
-              anchors.centerIn: parent
-              spacing: Style.space(3)
-
-              Text {
-                visible: (pluginRow.verified || pluginRow.modified) && !pluginRow.updateUnverified && !pluginRow.marketplaceUnavailable
-                text: pluginRow.modified ? "\uf071" : "\uf058"
-                textFormat: Text.PlainText
-                color: pluginRow.modified ? Qt.hsla(0.12, 0.75, 0.55, 1) : Commons.Color.accent
-                font.family: pluginRow.fontFamily
-                font.pixelSize: Style.font.caption - 1
-                anchors.verticalCenter: parent.verticalCenter
-              }
-
-              Text {
-                visible: pluginRow.updateUnverified && !pluginRow.marketplaceUnavailable
-                text: "\uf071"
-                textFormat: Text.PlainText
-                color: Qt.hsla(0.12, 0.75, 0.55, 1)
-                font.family: pluginRow.fontFamily
-                font.pixelSize: Style.font.caption - 1
-                anchors.verticalCenter: parent.verticalCenter
-              }
-
-              Text {
-                text: pluginRow.marketplaceUnavailable ? "Unavailable"
-                  : pluginRow.updateUnverified ? "Update Unverified"
-                  : pluginRow.modified ? "Modified"
-                  : pluginRow.verified ? "Verified" : "Unverified"
-                textFormat: Text.PlainText
-                color: pluginRow.updateUnverified || pluginRow.modified
-                  ? Qt.hsla(0.12, 0.75, 0.55, 1)
-                  : pluginRow.verified ? Commons.Color.accent
-                  : Qt.darker(pluginRow.foreground, 2.0)
-                font.family: pluginRow.fontFamily
-                font.pixelSize: Style.font.caption - 1
-                anchors.verticalCenter: parent.verticalCenter
-              }
-            }
-          }
-
-          Label {
-            id: versionLabel
-            visible: pluginRow.modelData.version !== "unknown"
-            anchors.left: verificationBadge.visible ? verificationBadge.right : nameLabel.right
-            anchors.leftMargin: nameRow.spacing
-            anchors.verticalCenter: parent.verticalCenter
-            text: "v" + pluginRow.modelData.version
-            textFormat: Text.PlainText
-            color: Qt.darker(pluginRow.foreground, 2.0)
-            font.family: pluginRow.fontFamily
-            font.pixelSize: Style.font.caption
-          }
-
-        }
-
-        Label {
-          id: descriptionLabel
-          text: pluginRow.modelData.description !== "" ? pluginRow.modelData.description : "No description"
-          textFormat: Text.PlainText
-          color: Qt.darker(pluginRow.foreground, 1.6)
-          font.family: pluginRow.fontFamily
-          font.pixelSize: Style.font.bodySmall
-          Layout.fillWidth: true
-          Layout.preferredWidth: 0
-          Layout.minimumWidth: 0
-          wrapMode: Label.Wrap
-          maximumLineCount: 2
-          elide: Label.ElideRight
-
-          ToolTip.text: truncated ? Presentation.tooltipText(text) : ""
-          ToolTip.visible: descriptionHover.hovered && truncated
-          ToolTip.delay: 400
-
-          HoverHandler {
-            id: descriptionHover
-          }
-        }
-
-        RowLayout {
-          visible: pluginRow.modelData.author !== ""
-          spacing: Style.space(6)
-          Layout.fillWidth: true
-
-          Text {
-            text: "by " + pluginRow.modelData.author + (pluginRow.authorUrl !== "" ? " ↗" : "")
-            Layout.minimumWidth: 0
-            elide: Text.ElideRight
-            textFormat: Text.PlainText
-            color: pluginRow.authorUrl !== "" ? Commons.Color.accent : Qt.darker(pluginRow.foreground, 2.0)
-            font.family: pluginRow.fontFamily
-            font.pixelSize: Style.font.caption
-            font.underline: (authorHover.hovered || activeFocus) && pluginRow.authorUrl !== ""
-            activeFocusOnTab: pluginRow.authorUrl !== ""
-            Accessible.role: Accessible.Link
-            Accessible.name: "Author " + pluginRow.modelData.author
-            Keys.onReturnPressed: if (pluginRow.authorUrl !== "") pluginRow.openUrlRequested(pluginRow.authorUrl)
-            Keys.onSpacePressed: if (pluginRow.authorUrl !== "") pluginRow.openUrlRequested(pluginRow.authorUrl)
-
-            ToolTip.text: Presentation.tooltipText(pluginRow.authorUrl !== "" ? pluginRow.authorUrl : ("by " + pluginRow.modelData.author))
-            ToolTip.visible: authorHover.hovered
-            ToolTip.delay: 400
-
-            HoverHandler {
-              id: authorHover
-              cursorShape: pluginRow.authorUrl !== "" ? Qt.PointingHandCursor : Qt.ArrowCursor
-            }
-
-            MouseArea {
-              anchors.fill: parent
-              enabled: pluginRow.authorUrl !== ""
-              cursorShape: Qt.PointingHandCursor
-              onClicked: pluginRow.openUrlRequested(pluginRow.authorUrl)
-            }
-          }
-
-          Text {
-            visible: pluginRow.basedOnAuthor !== "" && pluginRow.basedOnUrl !== ""
-            text: "· based on " + pluginRow.basedOnAuthor + " ↗"
-            Layout.minimumWidth: 0
-            elide: Text.ElideRight
-            textFormat: Text.PlainText
-            color: Commons.Color.accent
-            font.family: pluginRow.fontFamily
-            font.pixelSize: Style.font.caption
-            font.underline: basedOnHover.hovered || activeFocus
-            activeFocusOnTab: pluginRow.basedOnAuthor !== "" && pluginRow.basedOnUrl !== ""
-            Accessible.role: Accessible.Link
-            Accessible.name: "Based on " + pluginRow.basedOnAuthor
-            Keys.onReturnPressed: if (pluginRow.basedOnUrl !== "") pluginRow.openUrlRequested(pluginRow.basedOnUrl)
-            Keys.onSpacePressed: if (pluginRow.basedOnUrl !== "") pluginRow.openUrlRequested(pluginRow.basedOnUrl)
-
-            ToolTip.text: pluginRow.basedOnUrl
-            ToolTip.visible: basedOnHover.hovered
-            ToolTip.delay: 400
-
-            HoverHandler {
-              id: basedOnHover
-              cursorShape: Qt.PointingHandCursor
-            }
-
-            MouseArea {
-              anchors.fill: parent
-              cursorShape: Qt.PointingHandCursor
-              onClicked: pluginRow.openUrlRequested(pluginRow.basedOnUrl)
-            }
-          }
-
-          Text {
-            visible: pluginRow.kindLabel !== ""
-            text: "·"
-            textFormat: Text.PlainText
-            color: Qt.darker(pluginRow.foreground, 2.0)
-            font.family: pluginRow.fontFamily
-            font.pixelSize: Style.font.caption
-          }
-
-          Label {
-            visible: pluginRow.kindLabel !== ""
-            text: pluginRow.kindLabel
-            textFormat: Text.PlainText
-            color: Qt.darker(pluginRow.foreground, 2.0)
-            font.family: pluginRow.fontFamily
-            font.pixelSize: Style.font.caption
-            elide: Label.ElideRight
-            Layout.minimumWidth: 0
-            Layout.alignment: Qt.AlignRight
-          }
-
-          Item {
-            Layout.fillWidth: true
-            Layout.preferredHeight: 1
-          }
-        }
-
-        ListingLinks {
-          visible: pluginRow.listed
-          pluginId: pluginRow.modelData.id
-          entry: pluginRow.marketplaceEntry
-          localCommit: pluginRow.localCommit
-          repoUrl: pluginRow.repoUrl
-          foreground: pluginRow.foreground
-          fontFamily: pluginRow.fontFamily
-          onOpenUrlRequested: function(url) { pluginRow.openUrlRequested(url) }
-        }
-      }
-
-      Actions {
-        plugin: pluginRow.modelData
-        pluginEnabled: pluginRow.pluginEnabled
-        repoKnown: pluginRow.repoKnown
-        updateState: pluginRow.updateState
-        updateRunning: pluginRow.updateRunning
-        updatingId: pluginRow.updatingId
-        foreground: pluginRow.foreground
-        fontFamily: pluginRow.fontFamily
-        onEnabledChangeRequested: function(enabled) {
-          pluginRow.enabledChangeRequested(pluginRow.modelData.id, enabled)
-        }
-        onOpenPanelRequested: function(pluginId) {
-          pluginRow.openPanelRequested(pluginId)
-        }
-        onSourceRequested: function(sourceKey) { pluginRow.sourceRequested(sourceKey) }
-        onUpdateRequested: function(sourceKey) { pluginRow.updateRequested(sourceKey) }
-        onMenuRequested: function(sourceItem, x, y) {
-          pluginRow.menuRequested(pluginRow.modelData.id, sourceItem, x, y)
-        }
-      }
-    }
-
-    HoverHandler {
-      id: hover
-    }
-
-    TapHandler {
-      id: contextTap
-      acceptedButtons: Qt.RightButton
-      onTapped: function(eventPoint) {
-        pluginRow.menuRequested(
-          pluginRow.modelData.id,
-          card,
-          eventPoint.position.x,
-          eventPoint.position.y
-        )
-      }
+      enabled: !!parent.url
+      hoverEnabled: true
+      cursorShape: Qt.PointingHandCursor
+      onClicked: pluginRow.openUrlRequested(parent.url)
     }
   }
 
-  Rectangle {
-    visible: pluginRow.index < pluginRow.rowCount - 1
-    anchors.top: card.bottom
-    anchors.topMargin: Style.space(4)
-    anchors.left: parent.left
-    anchors.right: parent.right
-    anchors.leftMargin: Style.space(10)
-    anchors.rightMargin: Style.space(10)
-    height: 1
-    color: Qt.rgba(pluginRow.foreground.r, pluginRow.foreground.g, pluginRow.foreground.b, 0.12)
+  ColumnLayout {
+    anchors.fill: parent
+    spacing: pluginRow.compact ? 3 : Style.space(7)
+    RowLayout {
+      spacing: Style.space(10)
+      Rectangle {
+        Layout.preferredWidth: Style.space(pluginRow.compact ? 36 : 46)
+        Layout.preferredHeight: width
+        radius: Style.space(9)
+        color: Presentation.iconColor(pluginRow.modelData.name)
+        IconGlyph {
+          visible: !ownIcon.visible
+          text: pluginRow.icon || pluginRow.modelData.name.charAt(0).toUpperCase()
+          font.family: pluginRow.fontFamily
+          font.pixelSize: Style.space(21)
+        }
+        IconImage { id: ownIcon; path: pluginRow.iconFile }
+      }
+      ColumnLayout {
+        Layout.fillWidth: true
+        spacing: Style.space(2)
+        Caption {
+          Layout.fillWidth: true
+          Layout.minimumWidth: 0
+          text: pluginRow.modelData.name
+          font.pixelSize: Style.space(pluginRow.compact ? 17 : 20)
+          font.bold: true
+          elide: Text.ElideRight
+          ToolTip.visible: truncated && nameHover.hovered
+          ToolTip.text: text
+          HoverHandler { id: nameHover }
+        }
+        Detail {
+          text: [pluginRow.kindLabel, pluginRow.modelData.version && pluginRow.modelData.version !== "unknown"
+            ? "v" + pluginRow.modelData.version : "", pluginRow.modelData.firstParty ? "Omarchy" : "Third-party"].filter(Boolean).join("  ·  ")
+        }
+      }
+    }
+    Detail { text: pluginRow.modelData.id; foreground: pluginRow.accent }
+    Rule {}
+    RowLayout {
+      Layout.fillWidth: true
+      Caption {
+        text: (pluginRow.evidence.length ? "● " : "○ ") + pluginRow.stateLabel
+        color: pluginRow.evidence.length ? pluginRow.liveColor : pluginRow.foreground
+        font.bold: true
+      }
+      Item { Layout.fillWidth: true }
+      Caption {
+        text: pluginRow.pluginEnabled ? "Enabled" : "Disabled"
+        color: pluginRow.muted
+      }
+    }
+    Detail {
+      text: pluginRow.evidence.length ? pluginRow.evidence.join("   +   ")
+        : !pluginRow.checked ? "Live status unavailable"
+        : pluginRow.pluginEnabled ? "No live signal. May load on demand." : "Disabled in the shell configuration."
+    }
+    Detail {
+      lines: pluginRow.compact ? 2 : Math.max(3, Math.min(6, Math.floor((pluginRow.height - Style.space(285)) / Style.space(15))))
+      text: pluginRow.modelData.description || "No description supplied."
+      foreground: pluginRow.foreground
+    }
+    RowLayout {
+      visible: !!pluginRow.modelData.author || !!pluginRow.basedOnAuthor
+      Credit {
+        Layout.fillWidth: true
+        Layout.minimumWidth: 0
+        visible: !!pluginRow.modelData.author
+        text: String(pluginRow.modelData.author || "") + (url ? " ↗" : "")
+        url: pluginRow.authorUrl
+        elide: Text.ElideRight
+      }
+      Credit {
+        visible: !!pluginRow.basedOnAuthor
+        text: "Based on " + pluginRow.basedOnAuthor + (url ? " ↗" : "")
+        url: pluginRow.basedOnUrl
+        Layout.minimumWidth: 0
+        elide: Text.ElideRight
+      }
+    }
+    Item { Layout.fillHeight: true }
+    Rule {}
+    Detail {
+      foreground: pluginRow.verified ? pluginRow.liveColor : pluginRow.foreground
+      text: [pluginRow.trust, pluginRow.updateState.replace(/_/g, " "), pluginRow.updateDetail.replace(/-/g, " ")].filter(Boolean).join("  ·  ")
+    }
+    ListingLinks {
+      visible: pluginRow.listed
+      pluginId: pluginRow.modelData.id
+      entry: pluginRow.marketplaceEntry
+      localCommit: pluginRow.localCommit
+      repoUrl: pluginRow.repoUrl
+      foreground: pluginRow.foreground
+      fontFamily: pluginRow.fontFamily
+      onOpenUrlRequested: function(url) { pluginRow.openUrlRequested(url) }
+    }
+    Parts.Command {
+      Layout.fillWidth: true
+      visible: pluginRow.removeSelectMode
+      enabled: !pluginRow.removingPlugin
+      selected: pluginRow.selectedForRemoval
+      text: selected ? "Deselect this plugin" : "Select for removal"
+      onClicked: pluginRow.removalSelectionRequested(pluginRow.modelData.id)
+    }
+    Actions {
+      visible: !pluginRow.removeSelectMode
+      Layout.fillWidth: true
+      compact: pluginRow.compact
+      plugin: pluginRow.modelData
+      pluginEnabled: pluginRow.pluginEnabled
+      repoKnown: pluginRow.repoKnown
+      updateState: pluginRow.updateState
+      updateRunning: pluginRow.updateRunning
+      isManager: pluginRow.isManager
+      foreground: pluginRow.foreground
+      fontFamily: pluginRow.fontFamily
+      onEnabledChangeRequested: value => pluginRow.enabledChangeRequested(pluginRow.modelData.id, value)
+      onOpenPanelRequested: id => pluginRow.openPanelRequested(id)
+      onSourceRequested: key => pluginRow.sourceRequested(key)
+      onUpdateRequested: key => pluginRow.updateRequested(key)
+      onMenuRequested: (source, x, y) => pluginRow.menuRequested(pluginRow.modelData.id, source, x, y)
+      onShortcutRequested: pluginRow.shortcutRequested()
+    }
   }
 }

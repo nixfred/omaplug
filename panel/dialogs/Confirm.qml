@@ -6,6 +6,7 @@ import QtQuick.Layouts
 import qs.Commons
 import qs.Commons as Commons
 import qs.Ui
+import ".." as Parts
 
 Rectangle {
   id: dialog
@@ -19,7 +20,7 @@ Rectangle {
   required property color panelBackground
 
   property bool dismissEnabled: true
-  property real maximumWidth: Style.space(360)
+  property real maximumWidth: Style.space(500)
   property color borderColor: Style.selectedStateColor(foreground, Commons.Color.accent)
   property color confirmForeground: foreground
   property color confirmAccent: Commons.Color.accent
@@ -87,14 +88,13 @@ Rectangle {
         wrapMode: dialog.titleWrapMode
       }
 
-      Text {
+      Parts.Readout {
+        visible: text !== ""
         text: dialog.message
-        textFormat: Text.PlainText
-        color: Qt.darker(dialog.foreground, 1.6)
-        font.family: dialog.fontFamily
-        font.pixelSize: Style.font.bodySmall
         Layout.fillWidth: true
-        wrapMode: Text.WordWrap
+        lines: 3
+        foreground: dialog.foreground
+        fontFamily: dialog.fontFamily
       }
 
       RowLayout {
@@ -165,7 +165,7 @@ Rectangle {
                     : dialog.marketplaceStatus
                   color: dialog.marketplaceStatus === "Verified on marketplace" ? Commons.Color.accent
                     : dialog.marketplaceStatus === "Update Unverified" ? Qt.hsla(0.12, 0.75, 0.55, 1)
-                    : Qt.darker(dialog.foreground, 2.0)
+                    : Util.alpha(dialog.foreground, 0.78)
                   font.family: dialog.fontFamily
                   font.pixelSize: Style.font.caption - 1
                 }
@@ -177,7 +177,7 @@ Rectangle {
             Text {
               text: dialog.pluginVersion
               visible: text !== ""
-              color: Qt.darker(dialog.foreground, 1.6)
+              color: Util.alpha(dialog.foreground, 0.78)
               font.family: dialog.fontFamily
               font.pixelSize: Style.font.caption
             }
@@ -203,33 +203,27 @@ Rectangle {
           }
         }
       }
-      Text {
-        text: dialog.pluginDescription
-        textFormat: Text.PlainText
+      Parts.Readout {
         visible: text !== ""
-        color: Qt.darker(dialog.foreground, 1.6)
-        font.family: dialog.fontFamily
-        font.pixelSize: Style.font.caption
+        text: dialog.pluginDescription
         Layout.fillWidth: true
-        wrapMode: Text.WordWrap
-        maximumLineCount: 3
-        elide: Text.ElideRight
+        lines: 3
+        foreground: Util.alpha(dialog.foreground, 0.82)
+        fontFamily: dialog.fontFamily
       }
       Rectangle {
         visible: dialog.pluginName !== "" && (dialog.reviewNote !== "" || !dialog.marketplaceListed)
         Layout.fillWidth: true
         height: 1
-        color: Qt.darker(dialog.foreground, 1.8)
+        color: Util.alpha(dialog.foreground, 0.78)
       }
-      Text {
-        text: dialog.reviewNote
-        textFormat: Text.PlainText
+      Parts.Readout {
         visible: text !== ""
-        color: Commons.Color.urgent
-        font.family: dialog.fontFamily
-        font.pixelSize: Style.font.caption
+        text: dialog.reviewNote
         Layout.fillWidth: true
-        wrapMode: Text.WordWrap
+        lines: 3
+        foreground: dialog.foreground
+        fontFamily: dialog.fontFamily
       }
 
       RowLayout {

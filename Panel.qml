@@ -8,6 +8,7 @@ import Quickshell.Io
 import qs.Commons
 import qs.Commons as Commons
 import qs.Ui
+import "panel" as Parts
 import "panel/Presentation.js" as Presentation
 import "panel/dialogs" as Dialogs
 import "panel/layout" as Arrange
@@ -30,17 +31,11 @@ Panel {
   property var hostWidget: null
   readonly property var barIdentity: hostWidget || root
 
-  readonly property color contentForeground: bar ? bar.foreground : Commons.Color.foreground
+  readonly property color contentForeground: Commons.Color.popups.text
   readonly property string contentFontFamily: bar ? bar.fontFamily : Style.font.family
   // Overlays cover the popup's own card, so they match the popup background.
   readonly property color panelBackground: Commons.Color.popups.background
-  readonly property string pluginVersion: {
-    for (var i = 0; i < root.pluginRows.length; i++) {
-      if (String(root.pluginRows[i].id || "") === root.moduleName)
-        return String(root.pluginRows[i].version || "unknown")
-    }
-    return "unknown"
-  }
+  readonly property string pluginVersion: hostWidget && hostWidget.version ? hostWidget.version : "2.0.0"
 
   // ------------------------------------------------------------------ plugins
 
@@ -188,7 +183,7 @@ Panel {
   }
 
   property string searchText: ""
-  property int filterMode: 2 // 0 all, 1 omarchy, 2 third-party, 4 adna
+  property int filterMode: 0 // 0 all, 1 omarchy, 2 third-party, 4 adna
   property string filterKind: "" // "" all types, else a kind like bar-widget
 
   // Kind choices derived from what is actually installed, so the dropdown
@@ -274,13 +269,7 @@ Panel {
   readonly property string bulkUpdateLabel: root.bulkUpdateScope === "verified"
     ? "Update verified" : root.bulkUpdateScope === "pending" ? "Update verified + pending" : "Update all"
 
-  // ---- "Update All" button (status row, right edge). The glyph renders via
-  // iconText so it can spin on its own while checking; the text property
-  // below carries no glyph. Scope-aware: label, tooltip, enabled state and
-  // action all follow bulkUpdateKeys, which Presentation.bulkUpdateKeys()
-  // already filters by bulkUpdateScope. The bulk button on the Updates page
-  // is gated on `pendingCount > 0`, so a freshly opened panel that has not
-  // checked yet would otherwise show no sign the feature exists at all.
+  // Keep the current bulk scope and its first check accessible from the library.
   readonly property bool updateCheckHasRun: Object.keys(root.updateStates).length > 0
   readonly property bool bulkUpdateReady: root.bulkUpdateScope === "all" || !root.marketplaceFetching
   readonly property string updateAllHeaderText: root.updateDetachedRunning ? "Updating\u2026"
@@ -797,7 +786,143 @@ Panel {
     return map[id] || ""
   }
 
-  readonly property var visibleRows: root.pluginRows.filter(function(p) {
+  // Runtime status is a snapshot of the *current* shell, independent of
+  // whether the plugin is configured to be enabled on the next rebuild.
+  property var live: ({})
+  property double lastChecked: 0
+  property string scope: "running"
+  property string actionMessage: ""
+  onSelectedIdChanged: actionMessage = ""
+  property int pageIndex: 0
+  property string selectedId: ""
+  readonly property bool libraryOpen: !updatesPageOpen && !layoutPageOpen && !settingsPageOpen && !shortcutsPageOpen
+  readonly property color accent: Commons.Color.accent
+  readonly property color subtle: Util.alpha(contentForeground, 0.75)
+  readonly property color hairline: Util.alpha(contentForeground, 0.14)
+  readonly property color liveColor: panelBackground.hslLightness < 0.5
+    ? Qt.tint("#5ce1ad", Util.alpha(accent, 0.18)) : Qt.tint("#006445", Util.alpha(accent, 0.12))
+  readonly property string liveLabel: live.error ? "Shell unavailable"
+    : !live.checked ? "Checking shell…"
+    : (live.widgets && live.ipc ? "Live" : "Partial") + "  " + Qt.formatTime(new Date(lastChecked * 1000), "HH:mm:ss")
+
+  property Process liveProbe: Process {
+    command: ["python3", root.runtimeStatePath, "live"]
+    stdout: StdioCollector { id: liveOutput; waitForEnd: true }
+    onExited: function(code) {
+      let snapshot = null
+      try { if (code === 0) snapshot = root.parseCommandJson(liveOutput.text) } catch (e) {}
+      if (!snapshot || !snapshot.items) {
+        root.live = {error: "Shell unavailable. Refresh to check running plugins."}
+        return
+      }
+      // A headless inspection uses the exact same filter as the window. It
+      // never schedules metadata migrations, updates, or a popout.
+      if (!root.opened && !root.pluginRows.length && snapshot.catalog)
+        root.applyPluginList(JSON.stringify(snapshot.catalog), true)
+      root.lastChecked = snapshot.checked
+      // Preserve delegates and keyboard focus when only the clock changed.
+      if (!root.live.items || snapshot.widgets !== root.live.widgets || snapshot.ipc !== root.live.ipc
+          || JSON.stringify(snapshot.items) !== JSON.stringify(root.live.items))
+        root.live = snapshot
+    }
+  }
+  Timer {
+    running: root.opened
+    repeat: true
+    interval: 5000
+    onTriggered: root.inspect()
+  }
+  function inspect() {
+    if (!liveProbe.running) liveProbe.running = true
+  }
+  function running() {
+    showRunning()
+    if (!opened) open()
+    else { inspect(); primeFocus() }
+  }
+  function showRunning() {
+    navigate("library")
+    clearFilters()
+    scope = "running"
+  }
+  function navigate(tab) {
+    actionMessage = ""
+    closeRowMenu()
+    updatesPageOpen = tab === "updates"
+    shortcutsPageOpen = tab === "shortcuts"
+    settingsPageOpen = tab === "settings"
+    layoutPageOpen = tab === "layout"
+    if (layoutPageOpen) refreshBarLayout()
+    if (updatesPageOpen && !checkingUpdates && !updateDetachedRunning) checkUpdates()
+    if (opened) Qt.callLater(function() { if (root.libraryOpen) root.primeFocus(); else root.restorePageFocus() })
+  }
+  function clearFilters() {
+    searchText = ""
+    filterMode = 0
+    filterKind = ""
+    scope = "all"
+    firstPage()
+  }
+  function firstPage() {
+    actionMessage = ""
+    pageIndex = 0
+    selectedId = ""
+  }
+  onFilterModeChanged: firstPage()
+  onFilterKindChanged: firstPage()
+  onSearchTextChanged: firstPage()
+  onScopeChanged: firstPage()
+  onRemoveSelectModeChanged: firstPage()
+  function evidence(id) {
+    const item = live.items && live.items[id]
+    return item && item.evidence ? item.evidence : []
+  }
+  function stateFor(p) {
+    if (evidence(p.id).length) return "running"
+    return pluginEnabled(p.id) ? "unconfirmed" : "disabled"
+  }
+  function statusName(state) {
+    return state === "running" ? "Running" : state === "disabled" ? "Disabled" : "Unconfirmed"
+  }
+  function matchesScope(p, value) {
+    return value === "all" || (value === "enabled" ? root.pluginEnabled(p.id) : root.stateFor(p) === value)
+  }
+  readonly property var counts: {
+    const totals = {all: pluginRows.length, enabled: enabledPluginCount, running: 0, unconfirmed: 0, disabled: 0}
+    for (const row of pluginRows) totals[stateFor(row)]++
+    return totals
+  }
+  readonly property var filterOptions: [
+    { key: "running", label: "Running now", icon: "\uf0e7" },
+    { key: "all", label: "All plugins", icon: "\uf00a" },
+    { key: "enabled", label: "Enabled", icon: "\uf205" },
+    { key: "unconfirmed", label: "Unconfirmed", icon: "\uf128" },
+    { key: "disabled", label: "Disabled", icon: "\uf204" }
+  ]
+  readonly property int pageSize: Math.max(1, Math.floor(listBody.height / Math.max(Style.space(32), appHeader.gap(41))))
+  readonly property int pages: Math.max(1, Math.ceil(visibleRows.length / pageSize))
+  readonly property int currentPage: Math.min(Math.max(pageIndex, 0), pages - 1)
+  readonly property int offset: currentPage * pageSize
+  readonly property var pageRows: visibleRows.slice(offset, offset + pageSize)
+  readonly property var selected: pageRows.find(p => p.id === selectedId) || pageRows[0] || null
+
+  function selectRow(index) {
+    if (!visibleRows.length) return
+    const target = Math.max(0, Math.min(index, visibleRows.length - 1))
+    pageIndex = Math.floor(target / pageSize)
+    selectedId = visibleRows[target].id
+  }
+  function moveSelection(event) {
+    if (event.key === Qt.Key_PageUp || event.key === Qt.Key_PageDown) {
+      selectRow(offset + (event.key === Qt.Key_PageUp ? -pageSize : pageSize))
+    } else if (event.key === Qt.Key_Down || event.key === Qt.Key_Up) {
+      selectRow(visibleRows.indexOf(selected) + (event.key === Qt.Key_Down ? 1 : -1))
+    } else return
+    event.accepted = true
+  }
+
+  function matchesLibrary(p) {
+    if (!root.matchesScope(p, root.scope)) return false
     if (root.removeSelectMode && p.firstParty) return false
     if (root.filterMode === 1 && !p.firstParty) return false
     if (root.filterMode === 2 && p.firstParty) return false
@@ -811,7 +936,9 @@ Panel {
       || String(p.author || "").toLowerCase().indexOf(q) !== -1
       || String(p.basedOnAuthor || "").toLowerCase().indexOf(q) !== -1
       || String(p.kinds || "").toLowerCase().indexOf(q) !== -1
-  })
+  }
+
+  readonly property var visibleRows: root.pluginRows.filter(p => root.matchesLibrary(p))
 
   // Plugins with a git remote (what update actually applies to). Local /
   // dev plugins without a remote are skipped from the update list.
@@ -1796,7 +1923,7 @@ Panel {
     root.nestedWidgetIds = nested
   }
 
-  function applyPluginList(text) {
+  function applyPluginList(text, inventoryOnly) {
     var catalog
     try { catalog = root.parseCommandJson(text) }
     catch (e) {
@@ -1833,12 +1960,10 @@ Panel {
       })
     }
     rows.sort(function(a, b) {
-      var ka = a.firstParty ? 0 : 1
-      var kb = b.firstParty ? 0 : 1
-      if (ka !== kb) return ka - kb
       return String(a.name).localeCompare(String(b.name))
     })
     pluginRows = rows
+    if (inventoryOnly) return
     root.mergeMarketplaceMetadata(root.marketplaceMap)
     root.pluginManifestProcess.command = ["bash",
       decodeURIComponent(String(Qt.resolvedUrl("plugin-metadata.sh")).replace(/^file:\/\//, "")),
@@ -1940,6 +2065,14 @@ Panel {
     return metadata
   }
 
+  property Process summonProcess: Process {
+    stdout: StdioCollector { id: summonResult; waitForEnd: true }
+    onExited: function(code) {
+      if (code === 0 && summonResult.text.trim() === "ok") root.close()
+      else root.actionMessage = "This plugin has no openable panel in the current shell."
+    }
+  }
+
   function setPluginEnabled(id, value) {
     if (root.pluginToggleProcess.running) return
     // Bar options cannot be disabled directly (they are bar placements);
@@ -1958,6 +2091,8 @@ Panel {
   }
 
   function pluginEnabled(id) {
+    const item = root.live.items && root.live.items[id]
+    if (item) return item.enabled || root.nestedWidgetIds[id] === true
     for (var i = 0; i < root.pluginRows.length; i++)
       if (root.pluginRows[i].id === id)
         return root.pluginRows[i].enabled === true || root.nestedWidgetIds[String(id)] === true
@@ -2156,7 +2291,9 @@ Panel {
     keepOpenFlagWrite.command = ["python3", root.runtimeStatePath, "reopen-write",
       root.layoutPageOpen ? "layout" : "main",
       JSON.stringify({
-        scrollY: pluginList.contentY,
+        pageIndex: root.currentPage,
+        selectedId: root.selected ? root.selected.id : "",
+        scope: root.scope,
         searchText: root.searchText,
         filterMode: root.filterMode,
         filterKind: root.filterKind
@@ -2186,10 +2323,11 @@ Panel {
           if (typeof view.filterMode === "number") root.filterMode = view.filterMode
           if (typeof view.filterKind === "string") root.filterKind = view.filterKind
           if (typeof view.searchText === "string") root.searchText = view.searchText
-          root.pendingScrollY = typeof view.scrollY === "number" ? view.scrollY : -1
+          if (root.filterOptions.some(f => f.key === view.scope)) root.scope = view.scope
+          if (typeof view.pageIndex === "number") root.pageIndex = Math.max(0, view.pageIndex)
+          if (typeof view.selectedId === "string") root.selectedId = view.selectedId
           root.open()
           root.layoutPageOpen = restoreLayout
-          scrollRestore.restart()
         })
       } else if (keepOpenRetries < 4) {
         // The flag write races the rebuild: the fresh instance can load
@@ -2201,7 +2339,6 @@ Panel {
   }
 
   property int keepOpenRetries: 0
-  property real pendingScrollY: -1
 
   property var pasteApply: null
 
@@ -2240,25 +2377,6 @@ Panel {
     }
   }
 
-  // The list fills asynchronously after a rebuild, so retry until it is tall
-  // enough to hold the saved scroll offset.
-  Timer {
-    id: scrollRestore
-    interval: 120
-    repeat: true
-    property int tries: 0
-    onTriggered: {
-      if (root.pendingScrollY < 0) { stop(); return }
-      var max = Math.max(0, pluginList.contentHeight - pluginList.height)
-      if (pluginList.count > 0 && (max >= root.pendingScrollY || tries >= 15)) {
-        pluginList.contentY = Math.min(root.pendingScrollY, max)
-        root.pendingScrollY = -1
-        tries = 0
-        stop()
-      } else tries++
-    }
-  }
-
   Timer {
     id: keepOpenRetry
     interval: 150
@@ -2271,6 +2389,10 @@ Panel {
   // ------------------------------------------------------------- open / close
 
   function open() {
+    root.live = {}
+    root.actionMessage = ""
+    root.lastChecked = 0
+    inspect()
     refreshPlugins()
     // Pick up verification changes while retaining cached badges during the fetch.
     fetchMarketplace()
@@ -2316,7 +2438,7 @@ Panel {
   // the moment it opens. A retry covers the brief window where the layer
   // negotiates focus before the field can grab it.
   function primeFocus() {
-    if (searchField) searchField.forceActiveFocus()
+    if (searchField && root.libraryOpen) searchField.forceActiveFocus()
     focusRetry.restart()
   }
 
@@ -2325,7 +2447,7 @@ Panel {
     interval: 120
     repeat: false
     onTriggered: {
-      if (root.opened && searchField) searchField.forceActiveFocus()
+      if (root.opened && root.libraryOpen && searchField) searchField.forceActiveFocus()
     }
   }
 
@@ -2336,450 +2458,427 @@ Panel {
     bar: root.bar
     open: root.opened
     focusTarget: keyCatcher
-    // Four drop columns need more room, while the fitted width remains capped
-    // by the available screen width in KeyboardPanel.
-    contentWidth: panel.fittedContentWidth(Style.space(700))
-    contentHeight: panel.fittedContentHeight(Style.space(720))
+    contentWidth: panel.fittedContentWidth(Style.space(1104))
+    contentHeight: panel.fittedContentHeight(Style.space(616))
 
-    // ------------------------------------------------------------------- content
+    // Compress whitespace on a smaller work area, keeping the shell font.
+    component Copy: Text {
+      color: root.contentForeground
+      font.family: root.contentFontFamily
+      font.pixelSize: Style.font.bodySmall
+      textFormat: Text.PlainText
+      verticalAlignment: Text.AlignVCenter
+    }
 
-    // Persistent app header: sits above every page (main, updates, remove).
-    // Plain Item (no background rect) so the popup card background renders once.
-    Item {
-      id: appHeader
-      anchors.top: parent.top
-      anchors.left: parent.left
-      anchors.right: parent.right
-      height: appHeaderColumn.implicitHeight + Style.space(16)
-      z: 6000
-
-      ColumnLayout {
-        id: appHeaderColumn
-        anchors.top: parent.top
-        anchors.left: parent.left
-        anchors.right: parent.right
-        anchors.topMargin: Style.space(8)
-        anchors.leftMargin: Style.space(16)
-        anchors.rightMargin: Style.space(16)
-        anchors.bottomMargin: Style.space(8)
-        spacing: Style.space(2)
-
-        RowLayout {
-          Layout.fillWidth: true
-          spacing: Style.space(14)
-
-          Text {
-            id: appHeaderIcon
-            Layout.preferredWidth: Style.space(44)
-            Layout.preferredHeight: Style.space(44)
-            horizontalAlignment: Text.AlignHCenter
-            verticalAlignment: Text.AlignVCenter
-            text: root.iconFor("io.github.fross100.omaplug") || "\udb85\udcd9"
-            color: root.contentForeground
-            font.family: root.contentFontFamily
-            font.pixelSize: Style.space(34)
-            font.bold: true
-          }
-
-          ColumnLayout {
-            Layout.fillWidth: true
-            Layout.alignment: Qt.AlignVCenter
-            spacing: Style.space(2)
-
-            RowLayout {
-              Layout.fillWidth: true
-              spacing: Style.space(8)
-
-              Label {
-                text: "OMAPLUG"
-                color: root.contentForeground
-                font.family: root.contentFontFamily
-                font.pixelSize: Style.font.title * 1.6
-                font.bold: true
-                Layout.fillWidth: true
-              }
-
-              Button {
-                focusable: true
-                Accessible.role: Accessible.Button
-                Accessible.name: text !== "" ? text : tooltipText
-                id: marketplaceButton
-                text: "\udb86\ude6f  Marketplace"
-                tooltipText: "Open the Omarchy plugin marketplace"
-                bordered: true
-                foreground: root.contentForeground
-                accent: Commons.Color.accent
-                fontFamily: root.contentFontFamily
-                fontSize: Style.font.caption
-                horizontalPadding: Style.space(8)
-                verticalPadding: Style.space(3)
-                Layout.alignment: Qt.AlignVCenter
-                onClicked: Qt.openUrlExternally("https://plugins.omarchy.org")
-              }
-
-              Button {
-                focusable: true
-                Accessible.role: Accessible.Button
-                Accessible.name: text !== "" ? text : tooltipText
-                id: restartShellButton
-                text: "\uf021  Restart shell"
-                tooltipText: "Clear the QML cache and restart the shell so every plugin reloads from source"
-                bordered: true
-                foreground: root.contentForeground
-                accent: Commons.Color.accent
-                fontFamily: root.contentFontFamily
-                fontSize: Style.font.caption
-                horizontalPadding: Style.space(8)
-                verticalPadding: Style.space(3)
-                Layout.alignment: Qt.AlignVCenter
-                onClicked: root.requestRestartShell()
-              }
-            }
-
-            Label {
-              text: root.headerSummary
-              textFormat: Text.PlainText
-              color: root.contentForeground
-              font.family: root.contentFontFamily
-              font.pixelSize: Style.font.bodySmall
-              Layout.fillWidth: true
-            }
-          }
-        }
-      }
+    component Action: Parts.Command {
+      implicitHeight: appHeader.gap(32)
+      fontFamily: root.contentFontFamily
+      foreground: root.contentForeground
+      padding: appHeader.gap(appHeader.compact ? 8 : 12)
     }
 
     Item {
-      id: panelContent
-      anchors.fill: parent
-      clip: true
-      anchors.topMargin: appHeader.height
-      // The overlay pages (updates/settings/layout, z: 5000, below) are full
-      // overlays, not children of this Item, so painting/input here would
-      // otherwise carry on underneath them - visible through the now
-      // background-free pages, and still clickable through any gap the
-      // overlay's own MouseArea misses. Hiding this Item outright while any
-      // page is open removes both problems at the source instead of only
-      // blocking clicks.
-      visible: !root.updatesPageOpen && !root.shortcutsPageOpen
-        && !root.settingsPageOpen && !root.layoutPageOpen
+      id: appHeader
+      z: 5100
+      anchors.top: parent.top
+      anchors.left: parent.left
+      anchors.right: parent.right
+      readonly property bool compact: width < Style.space(980)
+      readonly property real density: Math.min(Style.effectiveSpacingScale,
+        Math.max(0.91, Math.min(parent.width / 1010, parent.height / 588)))
+      function gap(size) { return Math.round(density * size) }
+      height: appHeader.gap(96)
 
-      MouseArea {
-        anchors.fill: parent
-        acceptedButtons: Qt.LeftButton
-        onClicked: {} // swallow
+      RowLayout {
+        anchors.left: parent.left
+        anchors.right: parent.right
+        height: appHeader.gap(44)
+        spacing: appHeader.gap(10)
+        Item {
+          Layout.preferredWidth: appHeader.gap(38)
+          Layout.preferredHeight: width
+          Grid {
+            anchors.centerIn: parent
+            columns: 2
+            spacing: appHeader.gap(3)
+            Repeater {
+              model: 4
+              Rectangle {
+                required property int index
+                width: appHeader.gap(14)
+                height: width
+                radius: appHeader.gap(3)
+                color: index === 1 ? root.liveColor : root.accent
+                rotation: index === 1 ? 16 : 0
+                opacity: index === 2 ? 0.5 : 1
+              }
+            }
+          }
+        }
+        Copy { text: "OmaPlug"; font.pixelSize: appHeader.gap(26); font.bold: true }
+        Copy { text: "v" + root.pluginVersion; color: root.subtle }
+        Item { Layout.fillWidth: true }
+        Rectangle {
+          Layout.preferredWidth: appHeader.gap(8)
+          Layout.preferredHeight: width
+          radius: width / 2
+          color: root.live.error ? Commons.Color.urgent : root.liveColor
+          opacity: root.liveProbe.running ? 0.45 : 1
+          Behavior on opacity { NumberAnimation { duration: 160 } }
+        }
+        Copy { text: root.liveLabel; color: root.live.error ? root.contentForeground : root.liveColor }
+        Action {
+          text: "Refresh"
+          iconText: appHeader.compact ? "" : "\uf021"
+          hint: "Read the installed plugins and live shell again"
+          onClicked: {
+            root.inspect()
+            root.refreshPlugins()
+            root.refreshBarLayout()
+            if (root.shortcutsPageOpen) root.refreshShortcuts()
+          }
+        }
+        Action { text: "Marketplace ↗"; onClicked: Qt.openUrlExternally("https://plugins.omarchy.org") }
+        Action { text: "+ Install"; primary: true; onClicked: root.installDialogOpen = true }
+        Action { iconText: "\uf00d"; flat: true; hint: "Close OmaPlug"; onClicked: root.close() }
       }
 
+      RowLayout {
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.bottom: parent.bottom
+        anchors.bottomMargin: appHeader.gap(9)
+        spacing: appHeader.gap(6)
+        Action { iconText: "\uf02d"; text: "Library"; flat: true; selected: root.libraryOpen; onClicked: root.navigate("library") }
+        Action {
+          iconText: "\uf019"
+          text: "Updates" + (root.pendingUpdateCount ? "  " + root.pendingUpdateCount : "")
+          flat: true
+          selected: root.updatesPageOpen
+          onClicked: root.navigate("updates")
+        }
+        Action { iconText: "\uf0db"; text: "Bar layout"; flat: true; selected: root.layoutPageOpen; onClicked: root.navigate("layout") }
+        Action { iconText: "\uf11c"; text: "Shortcuts"; flat: true; selected: root.shortcutsPageOpen; onClicked: root.navigate("shortcuts") }
+        Action { iconText: "\uf013"; text: "Settings"; flat: true; selected: root.settingsPageOpen; onClicked: root.navigate("settings") }
+        Item { Layout.fillWidth: true }
+        Action { text: "Restart shell"; flat: true; onClicked: root.requestRestartShell() }
+      }
+      Rectangle { width: parent.width; height: 1; color: root.hairline; anchors.bottom: parent.bottom }
+    }
+
+    Item {
+      id: library
+      visible: root.libraryOpen
+      anchors.fill: parent
+      anchors.topMargin: appHeader.height + appHeader.gap(12)
       PanelKeyCatcher {
         id: keyCatcher
         anchors.fill: parent
-        blocked: searchField.activeFocus || filterDropdown.popupOpen
+        onMoveRequested: (dx, dy) => root.selectRow(root.visibleRows.indexOf(root.selected) + dy + dx * root.pageSize)
+        blocked: searchField.activeFocus || filterDropdown.popupOpen || kindDropdown.popupOpen
         onCloseRequested: root.close()
         onTabRequested: function(direction) { root.switchPanel(direction) }
       }
 
-      ColumnLayout {
-        anchors.fill: parent
-        anchors.margins: Style.space(16)
-        anchors.bottomMargin: 0
-        spacing: Style.space(10)
-
-        RowLayout {
-          Layout.fillWidth: true
-          spacing: Style.space(8)
-
-          Label {
-            text: "Installed Plugins"
-            color: root.contentForeground
-            font.family: root.contentFontFamily
-            font.pixelSize: Style.font.body
-            font.bold: true
+      RowLayout {
+        id: scopes
+        anchors.left: parent.left
+        anchors.right: parent.right
+        spacing: appHeader.gap(6)
+        Repeater {
+          model: root.filterOptions
+          Action {
+            required property var modelData
+            readonly property bool live: modelData.key === "running"
             Layout.fillWidth: true
-          }
-
-          Button {
-            focusable: true
-            Accessible.role: Accessible.Button
-            Accessible.name: text !== "" ? text : tooltipText
-            text: root.removeSelectMode ? "Done" : "Select"
-            tooltipText: "Select plugins to remove"
-            enabled: !root.removingPlugin
-            foreground: root.contentForeground
-            accent: Commons.Color.accent
-            fontFamily: root.contentFontFamily
-            fontSize: Style.font.bodySmall
-            horizontalPadding: Style.space(10)
-            verticalPadding: Style.space(5)
-            onClicked: {
-              root.removeSelectMode = !root.removeSelectMode
-              if (!root.removeSelectMode) root.removeSelection = {}
-            }
-          }
-
-          Button {
-            focusable: true
-            Accessible.role: Accessible.Button
-            Accessible.name: text !== "" ? text : tooltipText
-            iconText: "\uf021"
-            tooltipText: root.checkingUpdates ? "Checking for updates…" : "Check updates"
-            enabled: !root.checkingUpdates && !root.updateDetachedRunning
-            foreground: root.checkingUpdates
-              ? Commons.Color.muted
-              : root.contentForeground
-            accent: Commons.Color.accent
-            iconSpinning: root.checkingUpdates
-            // Keep the glyph's visual center stable while it spins and make
-            // the disabled state unmistakable against bright themes.
-            iconSize: Style.font.body
-            opacity: root.checkingUpdates ? 0.65 : 1
-            fontFamily: root.contentFontFamily
-            fontSize: Style.font.bodySmall
-            horizontalPadding: Style.space(10)
-            verticalPadding: Style.space(5)
-            onClicked: {
-              root.updatesPageOpen = true
-              if (!root.checkingUpdates) root.checkUpdates()
-            }
-          }
-
-          Button {
-            focusable: true
-            Accessible.role: Accessible.Button
-            Accessible.name: text !== "" ? text : tooltipText
-            iconText: ""
-            tooltipText: "Arrange bar layout"
-            foreground: root.contentForeground
-            accent: Commons.Color.accent
-            fontFamily: root.contentFontFamily
-            fontSize: Style.font.bodySmall
-            horizontalPadding: Style.space(10)
-            verticalPadding: Style.space(5)
-            onClicked: root.layoutPageOpen = true
-          }
-
-          Button {
-            focusable: true
-            Accessible.role: Accessible.Button
-            Accessible.name: "Keyboard shortcuts"
-            iconText: "\uf11c"
-            tooltipText: "Keyboard shortcuts"
-            foreground: root.contentForeground
-            accent: Commons.Color.accent
-            fontFamily: root.contentFontFamily
-            fontSize: Style.font.bodySmall
-            horizontalPadding: Style.space(10)
-            verticalPadding: Style.space(5)
-            onClicked: root.shortcutsPageOpen = true
-          }
-
-          Button {
-            focusable: true
-            Accessible.role: Accessible.Button
-            Accessible.name: text !== "" ? text : tooltipText
-            iconText: "󱓖"
-            tooltipText: "Install plugin"
-            foreground: root.contentForeground
-            accent: Commons.Color.accent
-            fontFamily: root.contentFontFamily
-            fontSize: Style.font.bodySmall
-            horizontalPadding: Style.space(10)
-            verticalPadding: Style.space(5)
-            onClicked: root.installDialogOpen = true
-          }
-
-          Button {
-            focusable: true
-            Accessible.role: Accessible.Button
-            Accessible.name: text !== "" ? text : tooltipText
-            iconText: "\uf013"
-            tooltipText: "Settings"
-            foreground: root.contentForeground
-            accent: Commons.Color.accent
-            fontFamily: root.contentFontFamily
-            fontSize: Style.font.bodySmall
-            horizontalPadding: Style.space(10)
-            verticalPadding: Style.space(5)
-            onClicked: root.settingsPageOpen = true
+            Layout.preferredHeight: appHeader.gap(42)
+            iconText: !appHeader.compact || live ? modelData.icon : ""
+            text: modelData.label + "  " + (live && !root.live.checked ? "?" : root.counts[modelData.key])
+            selected: root.scope === modelData.key
+            accent: live ? root.liveColor : root.accent
+            primary: selected && live
+            hint: live ? "Loaded widget, active bar or registered shell command"
+              : modelData.key === "unconfirmed" ? "Enabled but no live instance was detected" : ""
+            onClicked: root.scope = modelData.key
           }
         }
+      }
 
-        // Shown instead of stale badges: a failed catalog fetch leaves the
-        // last good map in place, so without this the rows would keep
-        // presenting outdated verification state as current.
-        RowLayout {
+      RowLayout {
+        id: filters
+        z: 50
+        anchors.top: scopes.bottom
+        anchors.topMargin: appHeader.gap(10)
+        anchors.left: parent.left
+        anchors.right: parent.right
+        spacing: appHeader.gap(8)
+        TextField {
+          id: searchField
           Layout.fillWidth: true
-          spacing: Style.space(8)
-          visible: root.marketplaceFetchFailed
-
-          Label {
-            text: "Marketplace unavailable \u2014 verification badges may be stale."
-            textFormat: Text.PlainText
-            color: Qt.hsla(0.12, 0.75, 0.55, 1)
-            font.family: root.contentFontFamily
-            font.pixelSize: Style.font.bodySmall
-            Layout.fillWidth: true
-          }
-
-          Button {
-            focusable: true
-            Accessible.role: Accessible.Button
-            Accessible.name: text !== "" ? text : tooltipText
-            text: "Retry"
-            tooltipText: "Fetch the marketplace catalog again"
-            bordered: true
-            enabled: !root.marketplaceFetching
-            foreground: root.contentForeground
-            accent: Commons.Color.accent
-            fontFamily: root.contentFontFamily
-            fontSize: Style.font.bodySmall
-            horizontalPadding: Style.space(12)
-            verticalPadding: Style.space(5)
-            onClicked: root.fetchMarketplace()
-          }
-        }
-
-        RowLayout {
-          Layout.fillWidth: true
-          spacing: Style.space(6)
-
-          Dropdown {
-            id: filterDropdown
-            Layout.preferredWidth: Style.space(140)
-            showLabel: false
-            value: String(root.filterMode)
-            options: [
-              { value: "0", label: "All plugins" },
-              { value: "1", label: "Omarchy" },
-              { value: "2", label: "Third-party" }
-            ]
-            foreground: root.contentForeground
-            background: root.panelBackground
-            popupBorder: Util.alpha(root.contentForeground, 0.2)
-            accent: Commons.Color.accent
-            fontFamily: root.contentFontFamily
-            onChanged: function(v) { root.filterMode = parseInt(v) }
-          }
-
-          Dropdown {
-            id: kindDropdown
-            Layout.preferredWidth: Style.space(130)
-            showLabel: false
-            value: root.filterKind
-            options: root.kindOptions
-            foreground: root.contentForeground
-            background: root.panelBackground
-            popupBorder: Util.alpha(root.contentForeground, 0.2)
-            accent: Commons.Color.accent
-            fontFamily: root.contentFontFamily
-            onChanged: function(v) { root.filterKind = v }
-          }
-
-          TextField {
-            id: searchField
-            Layout.fillWidth: true
-            placeholderText: "Search plugins…"
-            placeholderTextColor: Util.alpha(root.contentForeground, 0.45)
-            foreground: root.contentForeground
-            accent: Commons.Color.accent
-            font.family: root.contentFontFamily
-            text: root.searchText
-            onTextChanged: root.searchText = text
-            // Replace native paste (unbounded synchronous Wayland read) with
-            // the capped reader; accept here so the TextField never sees it.
-            Keys.priority: Keys.BeforeItem
-            Keys.onPressed: function(event) {
-              if ((event.key === Qt.Key_V && (event.modifiers & Qt.ControlModifier))
-                  || (event.key === Qt.Key_Insert && (event.modifiers & Qt.ShiftModifier))) {
-                event.accepted = true
-                root.pasteIntoSearch()
-              }
-            }
-            MouseArea {
-              anchors.fill: parent
-              z: 1
-              acceptedButtons: Qt.MiddleButton
-              cursorShape: Qt.IBeamCursor
-              onPressed: root.pasteIntoSearch()
-            }
-            Keys.onEscapePressed: { root.close() }
-          }
-        }
-
-        ListView {
-          id: pluginList
-          Layout.fillWidth: true
-          Layout.fillHeight: true
-          clip: true
-          spacing: 0
-          boundsBehavior: Flickable.StopAtBounds
-          boundsMovement: Flickable.StopAtBounds
-          model: root.visibleRows
-          ScrollBar.vertical: ScrollBar {
-            policy: ScrollBar.AsNeeded
-            implicitWidth: Style.space(6)
-            contentItem: Rectangle {
-              implicitWidth: Style.space(6)
-              implicitHeight: Style.space(6)
-              radius: width / 2
-              color: Util.alpha(root.contentForeground, 0.45)
-            }
-          }
-
-          // Qt's default notch is three text lines, less than one omaplug
-          // row. On Wayland a mouse also reports a small pixelDelta, so the
-          // notch step comes from angleDelta first; pixelDelta is only the
-          // touchpad fallback. Rows vary in height, so the step uses the
-          // list's average row height, not a fixed minimum. Discrete notches
-          // animate briefly; touchpad deltas stay immediate.
-          // Browser-like wheel scrolling for both discrete mice and high-res
-          // continuous wheels (e.g. Logitech MX Master). High-res mice report
-          // angleDelta in fractional units (e.g. 1..15) without pixelDelta.
-          // Scale angleDelta so 120 units (one full notch) scrolls ~4 rows.
-          WheelHandler {
-            acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
-            onWheel: function(event) {
-              var touchpad = event.device && event.device.type === PointerDevice.TouchPad
-              var row = pluginList.count > 0 ? pluginList.contentHeight / pluginList.count : Style.space(81)
-              var delta = 0
-              if (touchpad && event.pixelDelta.y !== 0) {
-                delta = event.pixelDelta.y
-              } else if (event.angleDelta.y !== 0) {
-                // ~1.15 rows per 120 units (one standard notch)
-                delta = (event.angleDelta.y / 120) * (row * 1.15)
-              } else if (event.pixelDelta.y !== 0) {
-                delta = event.pixelDelta.y * 1.1
-              }
-              if (delta === 0) return
-              pluginList.cancelFlick()
-              var limit = Math.max(0, pluginList.contentHeight - pluginList.height)
-              var current = pluginScroll.running ? pluginScroll.targetY : pluginList.contentY
-              if ((current <= 0 && delta > 0) || (current >= limit && delta < 0)) {
-                event.accepted = true
-                return
-              }
-              var targetY = Math.max(0, Math.min(limit, current - delta))
-              pluginScroll.targetY = targetY
-              pluginScroll.restart()
+          placeholderText: "Search name, author, ID or type…"
+          placeholderTextColor: Util.alpha(root.contentForeground, 0.62)
+          foreground: root.contentForeground
+          accent: root.accent
+          font.family: root.contentFontFamily
+          text: root.searchText
+          onTextChanged: root.searchText = text
+          Keys.priority: Keys.BeforeItem
+          Keys.onPressed: function(event) {
+            if ((event.key === Qt.Key_V && (event.modifiers & Qt.ControlModifier))
+                || (event.key === Qt.Key_Insert && (event.modifiers & Qt.ShiftModifier))) {
               event.accepted = true
+              root.pasteIntoSearch()
+            } else root.moveSelection(event)
+          }
+          MouseArea {
+            anchors.fill: parent
+            z: 1
+            acceptedButtons: Qt.MiddleButton | Qt.RightButton
+            cursorShape: Qt.IBeamCursor
+            onPressed: { searchField.forceActiveFocus(); root.pasteIntoSearch() }
+          }
+          Keys.onEscapePressed: {
+            if (text.length) clear()
+            else root.close()
+          }
+        }
+        Dropdown {
+          id: filterDropdown
+          Layout.preferredWidth: appHeader.gap(155)
+          showLabel: false
+          value: String(root.filterMode)
+          options: [
+            { value: "0", label: "All sources" },
+            { value: "1", label: "Omarchy" },
+            { value: "2", label: "Third-party" }
+          ]
+          foreground: root.contentForeground
+          background: root.panelBackground
+          popupBorder: root.hairline
+          accent: root.accent
+          fontFamily: root.contentFontFamily
+          onChanged: function(v) { root.filterMode = parseInt(v) }
+        }
+        Dropdown {
+          id: kindDropdown
+          Layout.preferredWidth: appHeader.gap(148)
+          showLabel: false
+          value: root.filterKind
+          options: root.kindOptions
+          foreground: root.contentForeground
+          background: root.panelBackground
+          popupBorder: root.hairline
+          accent: root.accent
+          fontFamily: root.contentFontFamily
+          onChanged: function(v) { root.filterKind = v }
+        }
+        Action { text: "Reset"; onClicked: root.clearFilters() }
+        Action {
+          text: root.removeSelectMode ? "Cancel" : "Select"
+          hint: "Select third-party plugins for removal"
+          selected: root.removeSelectMode
+          enabled: !root.removingPlugin
+          onClicked: {
+            root.removeSelectMode = !root.removeSelectMode
+            if (!root.removeSelectMode) root.removeSelection = {}
+          }
+        }
+      }
+
+      Rectangle {
+        id: directory
+        anchors.top: filters.bottom
+        anchors.topMargin: appHeader.gap(12)
+        anchors.bottom: footer.top
+        anchors.bottomMargin: appHeader.gap(8)
+        anchors.left: parent.left
+        anchors.right: inspector.left
+        anchors.rightMargin: appHeader.gap(12)
+        color: Util.alpha(root.contentForeground, 0.025)
+        border.color: root.hairline
+        radius: appHeader.gap(9)
+        readonly property real statusWidth: Math.max(appHeader.gap(120), Style.space(94))
+        readonly property real typeWidth: appHeader.gap(appHeader.compact ? 102 : 122)
+
+        RowLayout {
+          id: headings
+          anchors.left: parent.left
+          anchors.right: parent.right
+          anchors.margins: appHeader.gap(16)
+          height: appHeader.gap(33)
+          spacing: appHeader.gap(8)
+          Copy { text: root.removeSelectMode ? "SELECT TO REMOVE" : "PLUGIN"; Layout.fillWidth: true; font.bold: true; color: root.subtle }
+          Copy { text: "TYPE"; Layout.preferredWidth: directory.typeWidth; color: root.subtle }
+          Copy { text: "STATUS"; Layout.preferredWidth: directory.statusWidth; color: root.subtle }
+        }
+        Item {
+          id: listBody
+          anchors.top: headings.bottom
+          anchors.bottom: pager.top
+          anchors.left: parent.left
+          anchors.right: parent.right
+          anchors.leftMargin: appHeader.gap(5)
+          anchors.rightMargin: appHeader.gap(5)
+          Column {
+            anchors.fill: parent
+            Repeater {
+              model: root.pageRows
+              Rectangle {
+                id: entry
+                required property var modelData
+                required property int index
+                readonly property string liveState: root.stateFor(modelData)
+                readonly property bool current: !!root.selected && root.selected.id === modelData.id
+                readonly property bool marked: root.removeSelection[modelData.id] === true
+                readonly property color tone: liveState === "running" ? root.liveColor
+                  : liveState === "disabled" ? root.subtle : root.contentForeground
+                width: listBody.width
+                height: listBody.height / root.pageSize
+                radius: appHeader.gap(6)
+                color: current ? Util.alpha(root.accent, 0.15)
+                  : hit.containsMouse ? Util.alpha(root.contentForeground, 0.08) : "transparent"
+                border.color: current ? Util.alpha(root.accent, 0.55) : "transparent"
+                activeFocusOnTab: true
+                Accessible.role: Accessible.ListItem
+                Accessible.name: modelData.name + ", " + root.statusName(liveState)
+                Accessible.selected: current
+                function choose() {
+                  root.selectedId = modelData.id
+                  if (root.removeSelectMode) root.toggleRemoveSelection(modelData.id)
+                }
+                Accessible.onPressAction: choose()
+                Keys.onReturnPressed: choose()
+                Keys.onSpacePressed: choose()
+                Keys.onPressed: event => root.moveSelection(event)
+                onActiveFocusChanged: if (activeFocus) root.selectedId = modelData.id
+                RowLayout {
+                  anchors.fill: parent
+                  anchors.leftMargin: appHeader.gap(11)
+                  anchors.rightMargin: appHeader.gap(11)
+                  spacing: appHeader.gap(8)
+                  Copy {
+                    visible: root.removeSelectMode
+                    text: entry.marked ? "\uf14a" : "\uf0c8"
+                    color: entry.marked ? root.accent : root.subtle
+                  }
+                  Rectangle {
+                    Layout.preferredWidth: appHeader.gap(29)
+                    Layout.preferredHeight: width
+                    radius: appHeader.gap(6)
+                    color: Presentation.iconColor(entry.modelData.name)
+                    Plugin.IconGlyph {
+                      visible: !rowIcon.visible
+                      text: root.iconFor(entry.modelData.id) || entry.modelData.name.charAt(0).toUpperCase()
+                      font.family: root.contentFontFamily
+                      font.pixelSize: Style.font.bodySmall
+                    }
+                    Plugin.IconImage { id: rowIcon; path: root.iconFileFor(entry.modelData.id) }
+                  }
+                  Copy {
+                    Layout.fillWidth: true
+                    Layout.minimumWidth: 0
+                    text: entry.modelData.name
+                    elide: Text.ElideRight
+                    font.bold: entry.current
+                    color: entry.current ? root.accent : root.contentForeground
+                  }
+                  Copy {
+                    visible: root.updateStates[entry.modelData.sourceKey] === "UPDATE"
+                    color: root.accent
+                    text: "\uf019"
+                  }
+                  Copy {
+                    Layout.preferredWidth: directory.typeWidth
+                    elide: Text.ElideRight
+                    color: root.subtle
+                    text: Presentation.kindLabel(entry.modelData.kinds, root.knownKinds)
+                  }
+                  Copy {
+                    Layout.preferredWidth: directory.statusWidth
+                    text: (entry.liveState === "running" ? "● " : "○ ") + root.statusName(entry.liveState)
+                    color: entry.tone
+                  }
+                }
+                MouseArea {
+                  id: hit
+                  anchors.fill: parent
+                  hoverEnabled: true
+                  acceptedButtons: Qt.LeftButton | Qt.RightButton
+                  cursorShape: Qt.PointingHandCursor
+                  onClicked: function(mouse) {
+                    if (mouse.button === Qt.LeftButton) entry.choose()
+                    else {
+                      root.selectedId = entry.modelData.id
+                      const p = mapToItem(rowMenuOverlay, mouse.x, mouse.y)
+                      root.openRowMenu(entry.modelData.id, p.x, p.y)
+                    }
+                  }
+                }
+              }
             }
           }
-
-          SmoothedAnimation {
-            id: pluginScroll
-            target: pluginList
-            property: "contentY"
-            property real targetY: pluginList.contentY
-            to: targetY
-            velocity: -1
-            maximumEasingTime: 120
-            reversingMode: SmoothedAnimation.Immediate
+          Column {
+            anchors.centerIn: parent
+            visible: root.visibleRows.length === 0
+            spacing: appHeader.gap(10)
+            Copy {
+              anchors.horizontalCenter: parent.horizontalCenter
+              font.bold: true
+              text: root.pluginListProcess.running || (!root.live.checked && root.liveProbe.running)
+                ? "Reading plugins…" : root.scope === "running" && root.live.error
+                ? "Cannot check the shell" : "No matching plugins"
+            }
+            Action { anchors.horizontalCenter: parent.horizontalCenter; text: "Show all plugins"; onClicked: root.clearFilters() }
           }
+        }
+        RowLayout {
+          id: pager
+          anchors.left: parent.left
+          anchors.right: parent.right
+          anchors.bottom: parent.bottom
+          anchors.leftMargin: appHeader.gap(12)
+          anchors.rightMargin: appHeader.gap(12)
+          spacing: appHeader.gap(8)
+          height: appHeader.gap(46)
+          Copy {
+            Layout.fillWidth: true
+            color: root.subtle
+            text: root.visibleRows.length ? (root.offset + 1) + " to " + (root.offset + root.pageRows.length)
+              + " of " + root.visibleRows.length : "0 results"
+          }
+          Action { text: "‹ Prev"; enabled: root.currentPage > 0; onClicked: root.selectRow(root.offset - root.pageSize) }
+          Copy { text: (root.currentPage + 1) + " / " + root.pages }
+          Action { text: "Next ›"; enabled: root.currentPage + 1 < root.pages; onClicked: root.selectRow(root.offset + root.pageSize) }
+        }
+      }
 
-          delegate: Plugin.Row {
+      Rectangle {
+        id: inspector
+        anchors.top: directory.top
+        anchors.bottom: directory.bottom
+        anchors.right: parent.right
+        width: Math.max(appHeader.gap(362), Math.round(parent.width * 0.393))
+        radius: appHeader.gap(9)
+        color: Util.alpha(root.accent, 0.05)
+        border.color: Util.alpha(root.accent, 0.36)
+        Copy {
+          visible: !root.selected
+          anchors.centerIn: parent
+          text: "Select a plugin to inspect"
+          color: root.subtle
+        }
+        Loader {
+          anchors.fill: parent
+          anchors.margins: appHeader.gap(14)
+          active: !!root.selected
+          sourceComponent: Plugin.Row {
             id: pluginRow
-
-            width: pluginList.width
-            rowCount: pluginList.count
+            modelData: root.selected || {id: "", name: "", kinds: "", firstParty: true}
+            stateLabel: root.statusName(root.stateFor(modelData))
+            evidence: root.evidence(modelData.id)
+            liveColor: root.liveColor
+            checked: !!root.live.checked
+            onShortcutRequested: root.openShortcut(modelData.id, modelData.name)
             marketplaceEntry: pluginRow.modelData.firstParty
               ? null
               : (root.marketplaceMap[String(pluginRow.modelData.id)] || null)
@@ -2795,12 +2894,12 @@ Panel {
             removingPlugin: root.removingPlugin
             pluginEnabled: root.pluginEnabled(pluginRow.modelData.id)
             updateRunning: root.updateDetachedRunning
-            updatingId: root.updatingId
             icon: root.iconFor(pluginRow.modelData.id)
             iconFile: root.iconFileFor(pluginRow.modelData.id)
             knownKinds: root.knownKinds
             foreground: root.contentForeground
             fontFamily: root.contentFontFamily
+            isManager: modelData.id === root.moduleName
 
             onRemovalSelectionRequested: function(pluginId) {
               root.toggleRemoveSelection(pluginId)
@@ -2809,8 +2908,10 @@ Panel {
               root.setPluginEnabled(pluginId, enabled)
             }
             onOpenPanelRequested: function(pluginId) {
-              Quickshell.execDetached(["omarchy-shell", "shell", "summon", pluginId, "{}"])
-              root.close()
+              if (pluginId === root.moduleName || root.summonProcess.running) return
+              root.actionMessage = ""
+              root.summonProcess.command = ["omarchy-shell", "shell", "summon", pluginId, "{}"]
+              root.summonProcess.running = true
             }
             onOpenUrlRequested: function(url) { Qt.openUrlExternally(url) }
             onSourceRequested: function(sourceKey) { root.openPluginRepo(sourceKey) }
@@ -2821,93 +2922,50 @@ Panel {
             }
           }
         }
+      }
 
-        RowLayout {
+      RowLayout {
+        id: footer
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.bottom: parent.bottom
+        spacing: appHeader.gap(8)
+        height: appHeader.gap(35)
+        Parts.Readout {
           Layout.fillWidth: true
-
-          spacing: Style.space(8)
-          Layout.maximumHeight: implicitHeight
-          visible: root.checkingUpdates || root.updateSummary !== ""
-            || root.removeSummary !== ""
-            || root.moveSummary !== ""
-            || (root.removeSelectMode && root.selectedRemoveCount > 0)
-
-          Label {
-            visible: root.checkingUpdates || root.updateSummary !== ""
-            text: root.checkingUpdates
-              ? "Checking plugin updates…"
-              : root.updateSummary
-            textFormat: Text.PlainText
-            color: root.checkingUpdates
-              ? Qt.darker(root.contentForeground, 1.5)
-              : Style.selectedStateColor(root.contentForeground, Commons.Color.accent)
-            font.family: root.contentFontFamily
-            font.pixelSize: Style.font.bodySmall
-          }
-
-          Label {
-            visible: root.removeSummary !== ""
-            text: root.removeSummary
-            textFormat: Text.PlainText
-            color: Style.selectedStateColor(root.contentForeground, Commons.Color.accent)
-            font.family: root.contentFontFamily
-            font.pixelSize: Style.font.bodySmall
-          }
-
-          Label {
-            visible: root.moveSummary !== ""
-            text: root.moveSummary
-            textFormat: Text.PlainText
-            color: Style.selectedStateColor(root.contentForeground, Commons.Color.accent)
-            font.family: root.contentFontFamily
-            font.pixelSize: Style.font.bodySmall
-          }
-
-          Item {
-            Layout.fillWidth: true
-          }
-
-          Button {
-            focusable: true
-            Accessible.role: Accessible.Button
-            Accessible.name: text !== "" ? text : tooltipText
-            visible: root.removeSelectMode && root.selectedRemoveCount > 0
-            text: "Remove selected (" + root.selectedRemoveCount + ")"
-            enabled: !root.removingPlugin
-            foreground: root.contentForeground
-            accent: Commons.Color.urgent
-            fontFamily: root.contentFontFamily
-            fontSize: Style.font.bodySmall
-            horizontalPadding: Style.space(12)
-            verticalPadding: Style.space(6)
-            onClicked: root.removeSelected()
-          }
-
-          Button {
-            focusable: true
-            Accessible.role: Accessible.Button
-            Accessible.name: text !== "" ? text : tooltipText
-            id: updateAllButton
-            iconText: "\uf021"
-            text: root.updateAllHeaderText
-            tooltipText: root.updateAllHeaderTooltip
-            bordered: true
-            enabled: !root.checkingUpdates && !root.updateDetachedRunning
-              && root.bulkUpdateReady
-              && (root.bulkUpdateKeys.length > 0 || !root.updateCheckHasRun)
-            foreground: root.contentForeground
-            accent: Commons.Color.accent
-            iconSpinning: root.checkingUpdates || root.updateDetachedRunning
-            iconSize: Style.font.body
-            fontFamily: root.contentFontFamily
-            fontSize: Style.font.bodySmall
-            horizontalPadding: Style.space(12)
-            verticalPadding: Style.space(5)
-            onClicked: root.updateEverything()
-          }
+          foreground: root.subtle
+          fontFamily: root.contentFontFamily
+          text: [root.actionMessage, root.live.error || "", root.removeSummary, root.moveSummary,
+            root.checkingUpdates ? "Checking updates…" : root.updateSummary,
+            root.marketplaceFetchFailed ? "Marketplace unavailable" : ""].filter(Boolean).join("   ·   ")
+            || (root.scope === "unconfirmed" ? "Enabled with no confirmed widget, active bar or shell command."
+              : "↑ ↓  Select plugin     PgUp / PgDn  Change page     Esc  Clear or close")
+        }
+        Action {
+          visible: root.marketplaceFetchFailed
+          text: "Retry"
+          enabled: !root.marketplaceFetching
+          onClicked: root.fetchMarketplace()
+        }
+        Action {
+          visible: root.removeSelectMode
+          text: "Remove selected (" + root.selectedRemoveCount + ")"
+          enabled: !root.removingPlugin && root.selectedRemoveCount > 0
+          accent: Commons.Color.urgent
+          onClicked: root.removeSelected()
+        }
+        Action {
+          id: updateAllButton
+          visible: !root.removeSelectMode
+          text: root.updateAllHeaderText
+          hint: root.updateAllHeaderTooltip
+          enabled: !root.checkingUpdates && !root.updateDetachedRunning && root.bulkUpdateReady
+            && (root.bulkUpdateKeys.length > 0 || !root.updateCheckHasRun)
+          onClicked: root.updateEverything()
         }
       }
     }
+
     Updates.Page {
       id: updatesPage
       anchors.fill: parent
@@ -2947,6 +3005,7 @@ Panel {
       onOpenUrlRequested: function(url) { root.openExternal(url) }
       onUpdatePluginRequested: function(sourceKey) { root.updatePlugin(sourceKey) }
       onUpdateAllRequested: root.updateAll()
+      onCheckRequested: root.checkUpdates()
     }
 
     Shortcuts.Page {
@@ -3090,7 +3149,7 @@ Panel {
         ? "Remove " + root.removePending.length + " plugins?"
         : "Remove this plugin?"
       message: root.removePending.length > 1
-        ? "The selected plugins will be deleted from your config. This cannot be undone."
+        ? "This permanently removes the following plugins.\n" + root.removePending.join(", ")
         : "\"" + (root.removePending.length === 1 ? root.removePending[0] : "") + "\" will be deleted from your config. This cannot be undone."
       confirmText: "Remove"
       dismissEnabled: !root.removingPlugin
@@ -3151,7 +3210,7 @@ Panel {
       confirmText: "Install"
       confirmAccent: Commons.Color.urgent
       confirmForeground: Commons.Color.urgent
-      maximumWidth: Style.space(380)
+      maximumWidth: Style.space(570)
       titleWrapMode: Text.WordWrap
       pluginName: root.installReviewEntry() ? (root.installReviewEntry().name || root.installPendingUrl.split("/").pop()) : root.installPendingUrl.split("/").pop()
       pluginVersion: ""

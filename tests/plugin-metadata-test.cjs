@@ -194,7 +194,9 @@ try {
   const reopenStart = source.indexOf('  function keepOpenAcrossRebuild(');
   vm.runInContext(source.slice(reopenStart, source.indexOf('\n  }', reopenStart) + 4), context);
   context.keepOpenFlagWrite = {};
-  context.pluginList = { contentY: 340 };
+  context.scope = 'running';
+  context.currentPage = 2;
+  context.selected = {id: 'omarchy.clock'};
   context.searchText = 'clock';
   context.filterMode = 0;
   context.filterKind = 'bar-widget';
@@ -202,7 +204,7 @@ try {
   context.keepOpenAcrossRebuild();
   assert.equal(context.keepOpenFlagWrite.command.at(-2), 'layout');
   assert.deepEqual(JSON.parse(context.keepOpenFlagWrite.command.at(-1)),
-    { scrollY: 340, searchText: 'clock', filterMode: 0, filterKind: 'bar-widget' });
+    { pageIndex: 2, selectedId: 'omarchy.clock', scope: 'running', searchText: 'clock', filterMode: 0, filterKind: 'bar-widget' });
   assert.equal(context.keepOpenFlagWrite.running, true);
   context.layoutPageOpen = false;
   context.keepOpenAcrossRebuild();

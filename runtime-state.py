@@ -9,6 +9,7 @@ from pathlib import Path
 import re
 import secrets
 import selectors
+import shutil
 import signal
 import stat
 import subprocess
@@ -281,11 +282,96 @@ def review_repository(url):
     return result
 
 
-REOPEN_VIEW_FIELDS = {"scrollY": (int, float), "searchText": str, "filterMode": int, "filterKind": str}
+# Only handlers owned by plugins belong here. A shell-owned forwarding
+# target (e.g. image-selector) is available even before its panel loads.
+IPC_NAMES = {
+    "omarchy.background": "background", "omarchy.idle": "idle",
+    "omarchy.nightlight": "nightlight", "omarchy.notifications": "notifications",
+    "omarchy.osd": "osd", "io.github.thisisgm.omapods": "omapods",
+}
+
+
+def handler_names(plugin):
+    for key in (plugin["id"], plugin.get("clonedFrom")):
+        if isinstance(key, str) and key:
+            yield key
+            if key in IPC_NAMES:
+                yield IPC_NAMES[key]
+
+
+def running_plugins(plugins, slots, targets):
+    """A configured plugin can be lazy. Only count instantiated objects."""
+    owners = {}
+    widgets = {p["id"] for p in slots if isinstance(p, dict) and isinstance(p.get("id"), str)}
+    for plugin in plugins:
+        if plugin.get("enabled") is True:
+            for name in handler_names(plugin):
+                owners.setdefault(name, set()).add(plugin["id"])
+    result = {}
+    for plugin in plugins:
+        key = plugin["id"]
+        evidence = []
+        if plugin.get("active") is True and "bar" in plugin.get("kinds", []):
+            evidence.append("Active bar")
+        if key in widgets:
+            evidence.append("Loaded widget")
+        for name in handler_names(plugin):
+            if name in targets and owners.get(name) == {key}:
+                evidence.append("Live IPC")
+                break
+        result[key] = {"enabled": plugin.get("enabled") is True, "evidence": evidence}
+    return result
+
+
+def live_inventory():
+    """Probe only the current shell, without loading, opening or toggling plugins."""
+    env = dict(os.environ, LC_ALL="C.UTF-8", LANG="C.UTF-8")
+    base = env.get("OMARCHY_PATH")
+    if not base:
+        cli = shutil.which("omarchy-shell")
+        if cli:
+            for source in (Path(cli).resolve().parents[1], Path("/usr/share/omarchy")):
+                if (source / "shell/shell.qml").is_file():
+                    base = env["OMARCHY_PATH"] = str(source)
+                    break
+    if not env.get("WAYLAND_DISPLAY"):
+        directory = Path(env.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}")
+        displays = [p.name for p in directory.glob("wayland-[0-9]*") if p.is_socket()]
+        if len(displays) == 1:
+            env["WAYLAND_DISPLAY"] = displays[0]
+
+    def read(*command):
+        try:
+            return subprocess.run(command, env=env, check=True, timeout=2, capture_output=True,
+                                  text=True, encoding="utf-8", errors="replace").stdout
+        except (OSError, subprocess.SubprocessError):
+            return ""
+
+    def shell_list(method):
+        data = read("omarchy-shell", "shell", method)
+        try:
+            rows = json.loads(data)
+        except ValueError:
+            return None
+        return rows if isinstance(rows, list) else None
+
+    plugins = shell_list("listPlugins")
+    if not plugins or not all(isinstance(p, dict) and isinstance(p.get("id"), str)
+                              and isinstance(p.get("kinds"), list) for p in plugins):
+        return {"error": "Shell unavailable. Refresh to check running plugins."}
+    widgets = shell_list("debugBarGeometry") or []
+    ipc = read("qs", "ipc", "-n", "-p", str(Path(base) / "shell"), "show") if base else ""
+    targets = set(re.findall(r"^target ([^\s]+)$", ipc, re.MULTILINE))
+    return {"checked": int(time.time()), "widgets": bool(widgets), "ipc": bool(targets),
+            "catalog": plugins, "items": running_plugins(plugins, widgets, targets)}
+
+
+REOPEN_VIEW_FIELDS = {"scrollY": (int, float), "searchText": str, "filterMode": int,
+                      "filterKind": str, "scope": str, "pageIndex": int, "selectedId": str}
 
 
 def reopen_view(args):
-    """The panel's scroll position, search and filters, kept across a shell rebuild.
+    """Keep the page, selection, search and filters across a shell rebuild.
     Unknown fields and wrong types are dropped; a bad value never stops the reopen."""
     try:
         parsed = json.loads(args[0]) if args else {}
@@ -305,6 +391,9 @@ def main():
     os.umask(0o077)
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))
     action, *args = sys.argv[1:]
+    if action == "live":
+        print(json.dumps(live_inventory()))
+        return 0
     if action == "review":
         print(json.dumps(review_repository(args[0])))
         return 0

@@ -1,11 +1,11 @@
 {
   "schemaVersion": 1,
   "id": "io.github.fross100.omaplug",
-  "name": "Plugin Manager",
-  "version": "1.7.15",
+  "name": "OmaPlug · Plugin Manager",
+  "version": "2.0.0",
   "author": "Fross",
   "license": "MIT",
-  "description": "Manage installed Omarchy plugins: enable/disable, update, install from git, and remove third-party plugins",
+  "description": "See running Omarchy plugins, manage updates, install from Git and organize the bar",
   "kinds": [
     "bar-widget"
   ],
@@ -13,7 +13,7 @@
     "barWidget": "BarWidget.qml"
   },
   "barWidget": {
-    "displayName": "Plugin Manager",
+    "displayName": "OmaPlug · Plugin Manager",
     "description": "Enable/disable, update, install, and remove plugins",
     "category": "System",
     "allowMultiple": false

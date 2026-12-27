@@ -11,6 +11,7 @@ BarWidget {
     // The bar's findPanelWidget (Bar.qml) requires open/close/opened on the
     // bar-widget root, and the popout coordinator compares against
     // slot.activeItem — so the widget, not the nested panel, is the identity.
+    readonly property string version: "2.0.0"
     readonly property bool opened: panelItem ? panelItem.opened === true : false
     readonly property int pendingUpdateCount: panelItem ? (panelItem.pendingUpdateCount || 0) : 0
 
@@ -94,6 +95,18 @@ BarWidget {
     IpcHandler {
         target: "io.github.fross100.omaplug"
 
+        function running(): void { root.withPanel("running") }
+        function inspect(): void { root.withPanel("inspect") }
+        function status(): string {
+            const panel = root.panelItem
+            const snapshot = panel ? panel.live : {}
+            const items = snapshot.items || {}
+            const ids = Object.keys(items)
+            return JSON.stringify({version: root.version, ready: !!panel, opened: root.opened,
+                checked: snapshot.checked && panel ? panel.lastChecked : 0, error: snapshot.error || "", total: ids.length,
+                running: ids.filter(id => items[id].evidence.length > 0).length,
+                scope: panel ? panel.scope : "", matches: panel ? panel.visibleRows.length : 0})
+        }
         function refresh(): void { root.broadcast("refresh") }
         function open(): void { root.open() }
         function close(): void { root.close() }
@@ -107,7 +120,7 @@ BarWidget {
         anchors.fill: parent
         bar: root.bar
         text: root.opened ? "\udb85\udcd3" : "\udb85\udcd9"
-        tooltipText: root.opened ? "Close Plugin Manager" : "Plugin Manager"
+        tooltipText: root.opened ? "Close OmaPlug" : "OmaPlug " + root.version + " · Plugin Manager"
 
         onPressed: function(b) {
             if (b === Qt.LeftButton) root.togglePanel()

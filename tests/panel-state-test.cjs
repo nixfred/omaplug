@@ -249,3 +249,46 @@ console.log('migrate-folder-queue-test: ok');
 assert.match(panel, /var metadata = root\.applyPluginMetadata[\s\S]*?root\.queuePluginMigrations\(metadata\)/);
 assert.match(panel, /pluginMigrateProcess\.command = \["python3", root\.migrateScriptPath, "--from", next\.from, "--to", next\.to\]/);
 
+
+// Apply the actual Library predicate before slicing the page. Over 100 entries,
+// including results beyond the first 24 and two states with no live instance.
+{
+  const context = vm.createContext({});
+  context.root = context;
+  Object.assign(context, {searchText: '', scope: 'running', filterMode: 0, filterKind: '',
+    removeSelectMode: false, nestedWidgetIds: {}, live: {items: {}}, pageSize: 7});
+  for (const name of ['pluginEnabled', 'rowMatchesKind', 'evidence', 'stateFor',
+                      'matchesScope', 'matchesLibrary', 'selectRow']) loadFunction(context, panel, name);
+  context.pluginRows = Array.from({length: 123}, (_, i) => {
+    const id = 'test.' + i;
+    context.live.items[id] = {enabled: i % 3 !== 0, evidence: i % 3 === 2 ? ['Loaded widget'] : []};
+    return {id, name: 'Widget ' + i, author: 'Alice', enabled: i % 3 !== 0,
+      firstParty: i % 2 === 0, kinds: i === 122 ? 'bar-widget, panel' : 'bar-widget'};
+  });
+  const filter = scope => {
+    context.scope = scope;
+    return context.pluginRows.filter(p => context.matchesLibrary(p));
+  };
+  assert.equal(filter('all').length, 123);
+  assert.equal(filter('enabled').length, 82);
+  assert.equal(filter('disabled').length, 41);
+  assert.equal(filter('unconfirmed').length, 41);
+  context.visibleRows = filter('running');
+  assert.equal(context.visibleRows.length, 41);
+  assert.ok(context.visibleRows.every(row => context.live.items[row.id].evidence.length));
+  context.selectRow(1000);
+  assert.equal(context.pageIndex, 5);
+  assert.equal(context.selectedId, 'test.122');
+  context.filterKind = 'panel';
+  context.searchText = 'TEST.122';
+  assert.equal(filter('running')[0].id, 'test.122');
+  context.filterMode = 2;
+  assert.equal(filter('running').length, 0);
+  context.filterMode = 1;
+  context.searchText = 'alice';
+  assert.equal(filter('running').length, 1);
+  context.live = {error: 'offline'};
+  assert.equal(filter('running').length, 0);
+  assert.equal(filter('unconfirmed').length, 1);
+}
+console.log('running-library-test: ok');
