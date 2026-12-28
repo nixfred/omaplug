@@ -244,7 +244,7 @@ Item {
                   && board.dropIndex === chip.position + 1
                   && chip.position === sectionList.end - 1
 
-                width: sectionList.width
+                width: sectionList.cellWidth
                 // Fixed height: the drop line is an overlay and never
                 // changes delegate geometry, so the list stays still.
                 height: Style.space(34)

@@ -195,7 +195,7 @@ try {
   vm.runInContext(source.slice(reopenStart, source.indexOf('\n  }', reopenStart) + 4), context);
   context.keepOpenFlagWrite = {};
   context.scope = 'running';
-  context.currentPage = 2;
+  context.listBody = { contentY: 210.4 };
   context.selected = {id: 'omarchy.clock'};
   context.searchText = 'clock';
   context.filterMode = 0;
@@ -204,7 +204,7 @@ try {
   context.keepOpenAcrossRebuild();
   assert.equal(context.keepOpenFlagWrite.command.at(-2), 'layout');
   assert.deepEqual(JSON.parse(context.keepOpenFlagWrite.command.at(-1)),
-    { pageIndex: 2, selectedId: 'omarchy.clock', scope: 'running', searchText: 'clock', filterMode: 0, filterKind: 'bar-widget' });
+    { scrollY: 210, selectedId: 'omarchy.clock', scope: 'running', searchText: 'clock', filterMode: 0, filterKind: 'bar-widget' });
   assert.equal(context.keepOpenFlagWrite.running, true);
   context.layoutPageOpen = false;
   context.keepOpenAcrossRebuild();

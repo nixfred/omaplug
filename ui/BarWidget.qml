@@ -11,7 +11,7 @@ BarWidget {
     // The bar's findPanelWidget (Bar.qml) requires open/close/opened on the
     // bar-widget root, and the popout coordinator compares against
     // slot.activeItem — so the widget, not the nested panel, is the identity.
-    readonly property string version: "2.0.1"
+    readonly property string version: "2.0.2"
     readonly property bool opened: panelItem ? panelItem.opened === true : false
     readonly property int pendingUpdateCount: panelItem ? (panelItem.pendingUpdateCount || 0) : 0
 

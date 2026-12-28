@@ -35,7 +35,7 @@ Panel {
   readonly property string contentFontFamily: bar ? bar.fontFamily : Style.font.family
   // Overlays cover the popup's own card, so they match the popup background.
   readonly property color panelBackground: Commons.Color.popups.background
-  readonly property string pluginVersion: hostWidget && hostWidget.version ? hostWidget.version : "2.0.1"
+  readonly property string pluginVersion: hostWidget && hostWidget.version ? hostWidget.version : "2.0.2"
 
   // ------------------------------------------------------------------ plugins
 
@@ -793,7 +793,7 @@ Panel {
   property string scope: "running"
   property string actionMessage: ""
   onSelectedIdChanged: actionMessage = ""
-  property int pageIndex: 0
+  property real pendingScrollY: -1
   property string selectedId: ""
   readonly property bool libraryOpen: !updatesPageOpen && !layoutPageOpen && !settingsPageOpen && !shortcutsPageOpen
   readonly property color accent: Commons.Color.accent
@@ -865,8 +865,9 @@ Panel {
   }
   function firstPage() {
     actionMessage = ""
-    pageIndex = 0
+    pendingScrollY = 0
     selectedId = ""
+    if (typeof listBody !== "undefined" && listBody) listBody.contentY = 0
   }
   onFilterModeChanged: firstPage()
   onFilterKindChanged: firstPage()
@@ -899,24 +900,22 @@ Panel {
     { key: "unconfirmed", label: "Unconfirmed", icon: "\uf128" },
     { key: "disabled", label: "Disabled", icon: "\uf204" }
   ]
-  readonly property int pageSize: Math.max(1, Math.floor(listBody.height / Math.max(Style.space(32), appHeader.gap(41))))
-  readonly property int pages: Math.max(1, Math.ceil(visibleRows.length / pageSize))
-  readonly property int currentPage: Math.min(Math.max(pageIndex, 0), pages - 1)
-  readonly property int offset: currentPage * pageSize
-  readonly property var pageRows: visibleRows.slice(offset, offset + pageSize)
-  readonly property var selected: pageRows.find(p => p.id === selectedId) || pageRows[0] || null
+  readonly property int rowHeight: Math.max(Style.space(34), appHeader.gap(42))
+  readonly property int pageSize: Math.max(1, Math.floor(listBody.height / Math.max(1, rowHeight)))
+  readonly property var selected: visibleRows.find(p => p.id === selectedId) || visibleRows[0] || null
 
   function selectRow(index) {
     if (!visibleRows.length) return
     const target = Math.max(0, Math.min(index, visibleRows.length - 1))
-    pageIndex = Math.floor(target / pageSize)
     selectedId = visibleRows[target].id
+    if (typeof listBody !== "undefined" && listBody) listBody.positionViewAtIndex(target, ListView.Contain)
   }
   function moveSelection(event) {
+    const current = Math.max(0, visibleRows.indexOf(selected))
     if (event.key === Qt.Key_PageUp || event.key === Qt.Key_PageDown) {
-      selectRow(offset + (event.key === Qt.Key_PageUp ? -pageSize : pageSize))
+      selectRow(current + (event.key === Qt.Key_PageUp ? -pageSize : pageSize))
     } else if (event.key === Qt.Key_Down || event.key === Qt.Key_Up) {
-      selectRow(visibleRows.indexOf(selected) + (event.key === Qt.Key_Down ? 1 : -1))
+      selectRow(current + (event.key === Qt.Key_Down ? 1 : -1))
     } else return
     event.accepted = true
   }
@@ -2291,7 +2290,7 @@ Panel {
     keepOpenFlagWrite.command = ["python3", root.runtimeStatePath, "reopen-write",
       root.layoutPageOpen ? "layout" : "main",
       JSON.stringify({
-        pageIndex: root.currentPage,
+        scrollY: typeof listBody !== "undefined" && listBody ? Math.round(listBody.contentY) : 0,
         selectedId: root.selected ? root.selected.id : "",
         scope: root.scope,
         searchText: root.searchText,
@@ -2324,7 +2323,7 @@ Panel {
           if (typeof view.filterKind === "string") root.filterKind = view.filterKind
           if (typeof view.searchText === "string") root.searchText = view.searchText
           if (root.filterOptions.some(f => f.key === view.scope)) root.scope = view.scope
-          if (typeof view.pageIndex === "number") root.pageIndex = Math.max(0, view.pageIndex)
+          if (typeof view.scrollY === "number") root.pendingScrollY = Math.max(0, view.scrollY)
           if (typeof view.selectedId === "string") root.selectedId = view.selectedId
           root.open()
           root.layoutPageOpen = restoreLayout
@@ -2702,153 +2701,189 @@ Panel {
 
         RowLayout {
           id: headings
+          anchors.top: parent.top
           anchors.left: parent.left
           anchors.right: parent.right
-          anchors.margins: appHeader.gap(16)
+          anchors.topMargin: appHeader.gap(6)
+          anchors.leftMargin: appHeader.gap(16)
+          anchors.rightMargin: appHeader.gap(16) + (listScrollBar.visible ? listScrollBar.width + appHeader.gap(4) : 0)
           height: appHeader.gap(33)
           spacing: appHeader.gap(8)
-          Copy { text: root.removeSelectMode ? "SELECT TO REMOVE" : "PLUGIN"; Layout.fillWidth: true; font.bold: true; color: root.subtle }
+          Copy {
+            text: (root.removeSelectMode ? "SELECT TO REMOVE" : "PLUGIN")
+              + (root.visibleRows.length ? "  ·  " + root.visibleRows.length : "")
+            Layout.fillWidth: true
+            font.bold: true
+            color: root.subtle
+          }
           Copy { text: "TYPE"; Layout.preferredWidth: directory.typeWidth; color: root.subtle }
           Copy { text: "STATUS"; Layout.preferredWidth: directory.statusWidth; color: root.subtle }
         }
-        Item {
-          id: listBody
+        Rectangle {
+          id: headingsRule
           anchors.top: headings.bottom
-          anchors.bottom: pager.top
+          anchors.left: parent.left
+          anchors.right: parent.right
+          anchors.leftMargin: appHeader.gap(10)
+          anchors.rightMargin: appHeader.gap(10)
+          height: 1
+          color: root.hairline
+        }
+        ListView {
+          id: listBody
+          anchors.top: headingsRule.bottom
+          anchors.topMargin: appHeader.gap(4)
+          anchors.bottom: parent.bottom
+          anchors.bottomMargin: appHeader.gap(6)
           anchors.left: parent.left
           anchors.right: parent.right
           anchors.leftMargin: appHeader.gap(5)
           anchors.rightMargin: appHeader.gap(5)
-          Column {
-            anchors.fill: parent
-            Repeater {
-              model: root.pageRows
+          clip: true
+          boundsBehavior: Flickable.StopAtBounds
+          flickDeceleration: 3000
+          keyNavigationEnabled: false
+          spacing: appHeader.gap(2)
+          Component.onCompleted: listBody.model = root.visibleRows
+
+          Connections {
+            target: root
+            function onVisibleRowsChanged() {
+              const y = root.pendingScrollY >= 0 ? root.pendingScrollY : listBody.contentY
+              root.pendingScrollY = -1
+              listBody.model = root.visibleRows
+              if (y > 0) {
+                Qt.callLater(function() {
+                  const maxY = Math.max(0, listBody.contentHeight - listBody.height)
+                  listBody.contentY = Math.min(y, maxY)
+                })
+              }
+            }
+          }
+
+          ScrollBar.vertical: ScrollBar {
+            id: listScrollBar
+            policy: listBody.contentHeight > listBody.height ? ScrollBar.AlwaysOn : ScrollBar.AlwaysOff
+            width: appHeader.gap(8)
+            contentItem: Rectangle {
+              implicitWidth: appHeader.gap(6)
+              radius: width / 2
+              color: listScrollBar.pressed ? root.accent
+                : listScrollBar.hovered ? Util.alpha(root.contentForeground, 0.45)
+                : Util.alpha(root.contentForeground, 0.24)
+            }
+            background: Rectangle {
+              implicitWidth: appHeader.gap(6)
+              radius: width / 2
+              color: Util.alpha(root.contentForeground, 0.06)
+            }
+          }
+
+          delegate: Rectangle {
+            id: entry
+            required property var modelData
+            required property int index
+            readonly property string liveState: root.stateFor(modelData)
+            readonly property bool current: !!root.selected && root.selected.id === modelData.id
+            readonly property bool marked: root.removeSelection[modelData.id] === true
+            readonly property color tone: liveState === "running" ? root.liveColor
+              : liveState === "disabled" ? root.subtle : root.contentForeground
+            width: listBody.width - (listScrollBar.visible ? listScrollBar.width + appHeader.gap(4) : 0)
+            height: root.rowHeight
+            radius: appHeader.gap(6)
+            color: current ? Util.alpha(root.accent, 0.15)
+              : hit.containsMouse ? Util.alpha(root.contentForeground, 0.08) : "transparent"
+            border.color: current ? Util.alpha(root.accent, 0.55) : "transparent"
+            activeFocusOnTab: true
+            Accessible.role: Accessible.ListItem
+            Accessible.name: modelData.name + ", " + root.statusName(liveState)
+            Accessible.selected: current
+            function choose() {
+              root.selectedId = modelData.id
+              if (root.removeSelectMode) root.toggleRemoveSelection(modelData.id)
+            }
+            Accessible.onPressAction: choose()
+            Keys.onReturnPressed: choose()
+            Keys.onSpacePressed: choose()
+            Keys.onPressed: event => root.moveSelection(event)
+            onActiveFocusChanged: if (activeFocus) root.selectedId = modelData.id
+            RowLayout {
+              anchors.fill: parent
+              anchors.leftMargin: appHeader.gap(11)
+              anchors.rightMargin: appHeader.gap(11)
+              spacing: appHeader.gap(8)
+              Copy {
+                visible: root.removeSelectMode
+                text: entry.marked ? "\uf14a" : "\uf0c8"
+                color: entry.marked ? root.accent : root.subtle
+              }
               Rectangle {
-                id: entry
-                required property var modelData
-                required property int index
-                readonly property string liveState: root.stateFor(modelData)
-                readonly property bool current: !!root.selected && root.selected.id === modelData.id
-                readonly property bool marked: root.removeSelection[modelData.id] === true
-                readonly property color tone: liveState === "running" ? root.liveColor
-                  : liveState === "disabled" ? root.subtle : root.contentForeground
-                width: listBody.width
-                height: listBody.height / root.pageSize
+                Layout.preferredWidth: appHeader.gap(29)
+                Layout.preferredHeight: width
                 radius: appHeader.gap(6)
-                color: current ? Util.alpha(root.accent, 0.15)
-                  : hit.containsMouse ? Util.alpha(root.contentForeground, 0.08) : "transparent"
-                border.color: current ? Util.alpha(root.accent, 0.55) : "transparent"
-                activeFocusOnTab: true
-                Accessible.role: Accessible.ListItem
-                Accessible.name: modelData.name + ", " + root.statusName(liveState)
-                Accessible.selected: current
-                function choose() {
-                  root.selectedId = modelData.id
-                  if (root.removeSelectMode) root.toggleRemoveSelection(modelData.id)
+                color: Presentation.iconColor(entry.modelData.name)
+                Plugin.IconGlyph {
+                  visible: !rowIcon.visible
+                  text: root.iconFor(entry.modelData.id) || entry.modelData.name.charAt(0).toUpperCase()
+                  font.family: root.contentFontFamily
+                  font.pixelSize: Style.font.bodySmall
                 }
-                Accessible.onPressAction: choose()
-                Keys.onReturnPressed: choose()
-                Keys.onSpacePressed: choose()
-                Keys.onPressed: event => root.moveSelection(event)
-                onActiveFocusChanged: if (activeFocus) root.selectedId = modelData.id
-                RowLayout {
-                  anchors.fill: parent
-                  anchors.leftMargin: appHeader.gap(11)
-                  anchors.rightMargin: appHeader.gap(11)
-                  spacing: appHeader.gap(8)
-                  Copy {
-                    visible: root.removeSelectMode
-                    text: entry.marked ? "\uf14a" : "\uf0c8"
-                    color: entry.marked ? root.accent : root.subtle
-                  }
-                  Rectangle {
-                    Layout.preferredWidth: appHeader.gap(29)
-                    Layout.preferredHeight: width
-                    radius: appHeader.gap(6)
-                    color: Presentation.iconColor(entry.modelData.name)
-                    Plugin.IconGlyph {
-                      visible: !rowIcon.visible
-                      text: root.iconFor(entry.modelData.id) || entry.modelData.name.charAt(0).toUpperCase()
-                      font.family: root.contentFontFamily
-                      font.pixelSize: Style.font.bodySmall
-                    }
-                    Plugin.IconImage { id: rowIcon; path: root.iconFileFor(entry.modelData.id) }
-                  }
-                  Copy {
-                    Layout.fillWidth: true
-                    Layout.minimumWidth: 0
-                    text: entry.modelData.name
-                    elide: Text.ElideRight
-                    font.bold: entry.current
-                    color: entry.current ? root.accent : root.contentForeground
-                  }
-                  Copy {
-                    visible: root.updateStates[entry.modelData.sourceKey] === "UPDATE"
-                    color: root.accent
-                    text: "\uf019"
-                  }
-                  Copy {
-                    Layout.preferredWidth: directory.typeWidth
-                    elide: Text.ElideRight
-                    color: root.subtle
-                    text: Presentation.kindLabel(entry.modelData.kinds, root.knownKinds)
-                  }
-                  Copy {
-                    Layout.preferredWidth: directory.statusWidth
-                    text: (entry.liveState === "running" ? "● " : "○ ") + root.statusName(entry.liveState)
-                    color: entry.tone
-                  }
-                }
-                MouseArea {
-                  id: hit
-                  anchors.fill: parent
-                  hoverEnabled: true
-                  acceptedButtons: Qt.LeftButton | Qt.RightButton
-                  cursorShape: Qt.PointingHandCursor
-                  onClicked: function(mouse) {
-                    if (mouse.button === Qt.LeftButton) entry.choose()
-                    else {
-                      root.selectedId = entry.modelData.id
-                      const p = mapToItem(rowMenuOverlay, mouse.x, mouse.y)
-                      root.openRowMenu(entry.modelData.id, p.x, p.y)
-                    }
-                  }
+                Plugin.IconImage { id: rowIcon; path: root.iconFileFor(entry.modelData.id) }
+              }
+              Copy {
+                Layout.fillWidth: true
+                Layout.minimumWidth: 0
+                text: entry.modelData.name
+                elide: Text.ElideRight
+                font.bold: entry.current
+                color: entry.current ? root.accent : root.contentForeground
+              }
+              Copy {
+                visible: root.updateStates[entry.modelData.sourceKey] === "UPDATE"
+                color: root.accent
+                text: "\uf019"
+              }
+              Copy {
+                Layout.preferredWidth: directory.typeWidth
+                elide: Text.ElideRight
+                color: root.subtle
+                text: Presentation.kindLabel(entry.modelData.kinds, root.knownKinds)
+              }
+              Copy {
+                Layout.preferredWidth: directory.statusWidth
+                text: (entry.liveState === "running" ? "● " : "○ ") + root.statusName(entry.liveState)
+                color: entry.tone
+              }
+            }
+            MouseArea {
+              id: hit
+              anchors.fill: parent
+              hoverEnabled: true
+              acceptedButtons: Qt.LeftButton | Qt.RightButton
+              cursorShape: Qt.PointingHandCursor
+              onClicked: function(mouse) {
+                if (mouse.button === Qt.LeftButton) entry.choose()
+                else {
+                  root.selectedId = entry.modelData.id
+                  const p = mapToItem(rowMenuOverlay, mouse.x, mouse.y)
+                  root.openRowMenu(entry.modelData.id, p.x, p.y)
                 }
               }
             }
           }
-          Column {
-            anchors.centerIn: parent
-            visible: root.visibleRows.length === 0
-            spacing: appHeader.gap(10)
-            Copy {
-              anchors.horizontalCenter: parent.horizontalCenter
-              font.bold: true
-              text: root.pluginListProcess.running || (!root.live.checked && root.liveProbe.running)
-                ? "Reading plugins…" : root.scope === "running" && root.live.error
-                ? "Cannot check the shell" : "No matching plugins"
-            }
-            Action { anchors.horizontalCenter: parent.horizontalCenter; text: "Show all plugins"; onClicked: root.clearFilters() }
-          }
         }
-        RowLayout {
-          id: pager
-          anchors.left: parent.left
-          anchors.right: parent.right
-          anchors.bottom: parent.bottom
-          anchors.leftMargin: appHeader.gap(12)
-          anchors.rightMargin: appHeader.gap(12)
-          spacing: appHeader.gap(8)
-          height: appHeader.gap(46)
+        Column {
+          anchors.centerIn: listBody
+          visible: root.visibleRows.length === 0
+          spacing: appHeader.gap(10)
           Copy {
-            Layout.fillWidth: true
-            color: root.subtle
-            text: root.visibleRows.length ? (root.offset + 1) + " to " + (root.offset + root.pageRows.length)
-              + " of " + root.visibleRows.length : "0 results"
+            anchors.horizontalCenter: parent.horizontalCenter
+            font.bold: true
+            text: root.pluginListProcess.running || (!root.live.checked && root.liveProbe.running)
+              ? "Reading plugins…" : root.scope === "running" && root.live.error
+              ? "Cannot check the shell" : "No matching plugins"
           }
-          Action { text: "‹ Prev"; enabled: root.currentPage > 0; onClicked: root.selectRow(root.offset - root.pageSize) }
-          Copy { text: (root.currentPage + 1) + " / " + root.pages }
-          Action { text: "Next ›"; enabled: root.currentPage + 1 < root.pages; onClicked: root.selectRow(root.offset + root.pageSize) }
+          Action { anchors.horizontalCenter: parent.horizontalCenter; text: "Show all plugins"; onClicked: root.clearFilters() }
         }
       }
 

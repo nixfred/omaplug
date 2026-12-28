@@ -1,5 +1,9 @@
 # Release notes
 
+## 2.0.2 · 2026-12-28
+
+- Replaced pagination (`< Prev  1 / N  Next >`) with smooth in-place scrolling lists across the plugin library, updates, shortcuts, and bar layout tabs while keeping headers, filters, inspector, and footer fixed.
+
 ## 2.0.1 · 2026-12-26
 
 - The widget and panel now load from a dedicated UI directory. The shell can pick up the redesign on a rescan even when its QML cache still holds the old manager.

@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "io.github.fross100.omaplug",
   "name": "OmaPlug · Plugin Manager",
-  "version": "2.0.1",
+  "version": "2.0.2",
   "author": "Fross",
   "license": "MIT",
   "description": "See running Omarchy plugins, manage updates, install from Git and organize the bar",

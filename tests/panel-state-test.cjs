@@ -277,8 +277,9 @@ assert.match(panel, /pluginMigrateProcess\.command = \["python3", root\.migrateS
   assert.equal(context.visibleRows.length, 41);
   assert.ok(context.visibleRows.every(row => context.live.items[row.id].evidence.length));
   context.selectRow(1000);
-  assert.equal(context.pageIndex, 5);
   assert.equal(context.selectedId, 'test.122');
+  context.selectRow(-5);
+  assert.equal(context.selectedId, 'test.2');
   context.filterKind = 'panel';
   context.searchText = 'TEST.122';
   assert.equal(filter('running')[0].id, 'test.122');
